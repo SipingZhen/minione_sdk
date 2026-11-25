@@ -2,6 +2,7 @@
 
 
 
+// 以当前 CRC 与输入字节的异或结果索引此表，更新 8 位校验值。
 const unsigned char crc8_table[256] =
 {
     0x00, 0x5e, 0xbc, 0xe2, 0x61, 0x3f, 0xdd, 0x83, 0xc2, 0x9c, 0x7e, 0x20, 0xa3, 0xfd, 0x1f, 0x41,
@@ -25,6 +26,7 @@ const unsigned char crc8_table[256] =
 
 uint8_t crc8_ccitt(uint8_t const *data, uint32_t len)
 {
+    // 串口协议从 0xFF 开始计算，空载荷也返回这个初值。
     uint8_t crc8 = 0xFF;
 
     while (len--)

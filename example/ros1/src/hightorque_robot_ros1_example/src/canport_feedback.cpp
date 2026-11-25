@@ -10,14 +10,17 @@ int main(int argc, char** argv)
     ros::init(argc, argv, "canport_feedback");
     ros::NodeHandle node;
     auto publisher = node.advertise<hightorque_robot_ros1_example::MotorState>("motor_states", 10);
+    // 通道编号为 1，第二个参数列出本节点要访问的电机 ID。
     CanPort can_port(1, {1});
     ros::Rate rate(100.0);
 
     while (ros::ok())
     {
+        // 请求通道反馈，接收线程负责更新缓存。
         can_port.request_motor_state();
         for (const auto& item : can_port.map_motors_state)
         {
+            // 从 SDK 缓存读取反馈，每台电机各发布一条 motor_states 消息。
             const motor_state_t& state = item.second;
             hightorque_robot_ros1_example::MotorState motor;
             motor.can_port_id = 1;
@@ -36,6 +39,7 @@ int main(int argc, char** argv)
         rate.sleep();
     }
 
+    // ROS 循环结束后，准备并发送停机命令。
     can_port.stop();
     can_port.send();
     return 0;

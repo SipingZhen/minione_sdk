@@ -7,6 +7,7 @@
 
 namespace
 {
+// yaml-cpp 的行列从 0 开始，错误消息转换为编辑器常用的 1 起始行列。
 std::string formatMark(const YAML::Mark &mark)
 {
     if (mark.line < 0)
@@ -36,6 +37,7 @@ std::string nodeToString(const YAML::Node &node)
     return oss.str();
 }
 
+// 必填字段缺失或类型错误时输出完整字段路径和 YAML 位置。
 template <typename T>
 void readConfigParam(const YAML::Node &node,
                      const std::string &key,
@@ -77,6 +79,7 @@ void readConfigParam(const YAML::Node &node,
     }
 }
 
+// 可选字段只在缺失时使用默认值，已提供的值仍须符合类型要求。
 template <typename T>
 void readConfigParamOptional(const YAML::Node &node,
                              const std::string &key,
@@ -131,6 +134,7 @@ RobotParams parse_robot_params(const std::string &config_path)
 {
     const std::string config_dir = get_dirname(config_path);
 
+    // 入口 YAML 通过 param_file 指向实际的机器人型号配置。
     std::string param_file = YAML::LoadFile(config_path)["param_file"].as<std::string>();
     // param_file 为相对路径时，相对 config 文件所在目录解析（原实现相对 CWD；
     // 对默认路径 ../robot_param/robot_config.yaml 二者归一化后结果一致）
@@ -159,6 +163,7 @@ RobotParams parse_robot_params(const std::string &config_path)
             YAML::Node can_port_node = robot_node["canport"];
             int port_num = 0;
 
+            // 保留 YAML 中的通道顺序，最多读取声明的 canport_num 项。
             for (YAML::const_iterator it = can_port_node.begin();
                  it != can_port_node.end() && port_num < params.can_port_num;
                  ++it, ++port_num)
@@ -177,6 +182,7 @@ RobotParams parse_robot_params(const std::string &config_path)
                     YAML::Node motor_node = port_node["motor"];
                     int motor_idx = 0;
 
+                    // 当前通道下最多读取 motor_num 个电机条目。
                     for (YAML::const_iterator motor_it = motor_node.begin();
                          motor_it != motor_node.end() && motor_idx < port.motor_num;
                          ++motor_it, ++motor_idx)

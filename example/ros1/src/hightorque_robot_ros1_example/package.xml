@@ -7,6 +7,7 @@
   <maintainer email="dev@example.com">hightorque_robot</maintainer>
   <license>Apache-2.0</license>
 
+  <!-- ROS 构建工具、节点 API 和消息生成相关依赖。 -->
   <buildtool_depend>catkin</buildtool_depend>
   <build_depend>message_generation</build_depend>
   <build_depend>roscpp</build_depend>

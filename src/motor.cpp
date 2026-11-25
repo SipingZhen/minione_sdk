@@ -2,12 +2,14 @@
 
 
 
+// Motor 保存通道的非拥有指针和电机 ID，状态与发送缓冲均由 CanPort 管理。
 Motor::Motor(CanPort *_can_port, uint8_t _id) : can_port(_can_port), id(_id)
 {
 
 }
 
 
+// 控制方法为当前 ID 填充通道缓冲，调用方用 Robot::send() 或 CanPort::send() 下发。
 void Motor::position(float pos)
 {
     can_port->position(id, pos);
@@ -70,11 +72,13 @@ void Motor::reset()
 
 void Motor::request_motor_state()
 {
+    // 协议按通道查询状态，多个同通道电机调用此接口会分别发出通道查询。
     can_port->request_motor_state();
 }
 
 
 motor_state_t *Motor::get_motor_state()
 {
+    // 读取接收线程维护的状态缓存。
     return can_port->get_motor_state(id);
 }

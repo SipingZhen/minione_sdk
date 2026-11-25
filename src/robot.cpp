@@ -17,6 +17,7 @@ Robot::Robot(const std::string& config_path)
 
 void Robot::init(const RobotParams& robot_params)
 {
+    // 按 YAML 中通道的顺序分配 1 起始的通道号，并为每个通道建立 ID 到名称的映射。
     for (uint8_t i = 0; i < robot_params.can_port_num; i++)
     {
         const auto& port_params = robot_params.can_ports[i];
@@ -29,6 +30,7 @@ void Robot::init(const RobotParams& robot_params)
 
         can_ports.emplace_back(new CanPort(i + 1, map_id_name));
 
+        // motors 提供整机范围内的扁平视图，每个 Motor 引用其归属通道。
         for (size_t j = 0; j < port_params.motors.size(); j++)
         {
             motors.push_back(Motor(can_ports[i].get(), static_cast<uint8_t>(port_params.motors[j].id)));
@@ -56,6 +58,7 @@ CanPort *Robot::get_can_port(uint8_t can_port_id)
 }
 
 
+// 单电机控制方法先定位通道，再将参数交给该通道的发送缓冲。
 void Robot::position(uint8_t can_port_id, uint8_t id, float pos)
 {
     CanPort *can_port = get_can_port(can_port_id);
@@ -133,6 +136,7 @@ void Robot::pos_vel_tqe_kp_kd(uint8_t can_port_id, uint8_t id, float pos, float 
 }
 
 
+// 整机停机先为各通道准备停机帧，由调用方随后用 send() 下发。
 void Robot::stop()
 {
     for (auto& can_port : can_ports)
@@ -204,6 +208,7 @@ void Robot::request_motor_state()
 
 uint8_t Robot::motor_zero_pos_reset()
 {
+    // 依次标定每个通道，任一通道失败时整机结果为 1。
     uint8_t result = 0;
 
     for (auto& can_port : can_ports)
@@ -231,6 +236,7 @@ motor_state_t *Robot::get_motor_state(uint8_t can_port_id, uint8_t id)
 
 void Robot::send()
 {
+    // 每个通道维护独立帧，将本轮准备好的各通道命令逐个发送。
     for (auto& can_port : can_ports)
     {
         can_port->send();

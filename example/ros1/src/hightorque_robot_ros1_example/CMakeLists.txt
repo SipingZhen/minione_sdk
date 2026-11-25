@@ -21,6 +21,7 @@ catkin_package(
     roslib
 )
 
+# 向上查找 SDK 源码目录，也允许构建时指定 HIGHTORQUE_ROBOT_SOURCE_DIR。
 get_filename_component(HIGHTORQUE_ROBOT_PACKAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" REALPATH)
 if(NOT HIGHTORQUE_ROBOT_SOURCE_DIR)
   foreach(relative_path "../../.." "../../../..")
@@ -45,6 +46,7 @@ add_subdirectory("${HIGHTORQUE_ROBOT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/h
 
 include_directories(${catkin_INCLUDE_DIRS})
 
+# 每个示例单独编译为节点，同时链接核心 SDK 和 ROS 消息相关目标。
 function(add_hightorque_ros1_example target source)
   add_executable(${target} ${source})
   target_compile_definitions(${target} PRIVATE

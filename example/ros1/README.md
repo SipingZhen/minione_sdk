@@ -2,7 +2,8 @@
 
 本目录可直接作为 catkin 工作空间使用，ROS 包位于 `src/hightorque_robot_ros1_example`。
 
-8 个示例命令分别对应包内与 `example/cpp/` 同名的 8 个 C++ 源文件，分别演示 `CanPort` 和 `Robot/Motor` 两种用法。
+[src/CMakeLists.txt](src/CMakeLists.txt) 是 catkin 工作空间的构建入口。
+[包内说明](src/hightorque_robot_ros1_example/README.md#文件说明) 列出了 8 个节点源码的用途和消息定义。
 
 ```bash
 cd /path/to/hightorque_robot/example/ros1

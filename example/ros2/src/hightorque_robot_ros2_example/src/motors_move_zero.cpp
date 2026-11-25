@@ -14,6 +14,8 @@ int main(int argc, char** argv)
     auto node = std::make_shared<rclcpp::Node>("motors_move_zero");
     auto publisher = node->create_publisher<hightorque_robot_ros2_example::msg::MotorState>(
         "motor_states", 10);
+    // 默认从包目录查找入口 YAML，文件缺失时尝试源码目录。
+    // robot_config 参数可覆盖默认路径。
     std::string config_path = ament_index_cpp::get_package_share_directory(
         "hightorque_robot_ros2_example") + "/robot_param/robot_config.yaml";
     std::ifstream config_file(config_path.c_str());
@@ -31,9 +33,12 @@ int main(int argc, char** argv)
     {
         for (Motor& motor : robot.motors)
         {
+            // 以给定速度和加速度移动到当前零位。
             motor.pos_vel_acc(0.0f, 0.314f, 3.14f);
         }
+        // 填好本轮各电机的命令后，再统一发送。
         robot.send();
+        // 从 SDK 缓存读取反馈，每台电机各发布一条 motor_states 消息。
         for (size_t i = 0; i < robot.can_ports.size(); ++i)
         {
             for (const auto& item : robot.can_ports[i]->map_motors_state)
@@ -57,6 +62,7 @@ int main(int argc, char** argv)
         rate.sleep();
     }
 
+    // ROS 循环结束后，准备并发送停机命令。
     robot.stop();
     robot.send();
     rclcpp::shutdown();

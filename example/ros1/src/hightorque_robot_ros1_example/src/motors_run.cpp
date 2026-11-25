@@ -15,6 +15,8 @@ int main(int argc, char** argv)
     ros::NodeHandle node;
     auto publisher = node.advertise<hightorque_robot_ros1_example::MotorState>(
         "motor_states", 10);
+    // 默认从包目录查找入口 YAML，文件缺失时尝试源码目录。
+    // robot_config 参数可覆盖默认路径。
     std::string config_path = ros::package::getPath("hightorque_robot_ros1_example") +
                               "/robot_param/robot_config.yaml";
     std::ifstream config_file(config_path.c_str());
@@ -31,6 +33,7 @@ int main(int argc, char** argv)
 
     while (ros::ok())
     {
+        // 每秒翻转一次位置目标，在 ±0.314 rad 之间切换。
         if (std::chrono::steady_clock::now() - tick >= std::chrono::seconds(1))
         {
             tick = std::chrono::steady_clock::now();
@@ -40,7 +43,9 @@ int main(int argc, char** argv)
         {
             motor.pos_vel_acc(position, 0.314f, 3.14f);
         }
+        // 填好本轮各电机的命令后，再统一发送。
         robot.send();
+        // 从 SDK 缓存读取反馈，每台电机各发布一条 motor_states 消息。
         for (size_t i = 0; i < robot.can_ports.size(); ++i)
         {
             for (const auto& item : robot.can_ports[i]->map_motors_state)
@@ -64,6 +69,7 @@ int main(int argc, char** argv)
         rate.sleep();
     }
 
+    // ROS 循环结束后，准备并发送停机命令。
     robot.stop();
     robot.send();
     return 0;

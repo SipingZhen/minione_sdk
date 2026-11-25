@@ -16,11 +16,12 @@ def main():
     kControlPeriod = 0.001
     signal.signal(signal.SIGINT, signal_handler)
 
+    # 通道编号为 1，第二个参数列出本例要访问的电机 ID。
     can_port = CanPort(1, [1])
 
     next_tick = time.monotonic()
 
-    # 只查询并打印反馈，不下发任何电机控制指令。
+    # 循环中发送状态查询，并打印接收线程维护的最新反馈缓存。
     while not exit_flag:
         can_port.request_motor_state()
 
@@ -39,9 +40,11 @@ def main():
                 )
             )
 
+        # 在上一周期的计划时刻上累加 1 ms，避免把处理时间叠加到周期里。
         next_tick += kControlPeriod
         time.sleep(max(0.0, next_tick - time.monotonic()))
 
+    # Ctrl+C 结束循环后，准备并发送停机命令。
     can_port.stop()
     can_port.send()
 

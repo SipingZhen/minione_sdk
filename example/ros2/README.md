@@ -2,7 +2,7 @@
 
 本目录可直接作为 ROS2 工作空间使用，ROS 包位于 `src/hightorque_robot_ros2_example`。
 
-8 个示例命令分别对应包内与 `example/cpp/` 同名的 8 个独立 C++ 源文件，分别演示 `CanPort` 和 `Robot/Motor` 两种用法。
+[包内说明](src/hightorque_robot_ros2_example/README.md#文件说明) 列出了 8 个节点源码的用途和消息定义。
 
 ```bash
 cd /path/to/hightorque_robot/example/ros2
@@ -12,5 +12,5 @@ source install/setup.bash
 ros2 run hightorque_robot_ros2_example motors_feedback
 ```
 
-所有例程以 100 Hz 发布单个电机状态到 `/motor_states`，消息类型为
+所有例程的循环目标频率为 100 Hz，每轮为每台电机向 `/motor_states` 发布一条消息，类型为
 `hightorque_robot_ros2_example/msg/MotorState`。

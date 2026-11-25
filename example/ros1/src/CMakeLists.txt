@@ -26,6 +26,7 @@ if(NOT _res EQUAL 0 AND NOT _res EQUAL 2)
   message(FATAL_ERROR "Search for 'catkin' in workspace failed (${_cmd_str}): ${_err}")
 endif()
 
+# 优先使用工作空间内的 catkin，否则从已加载的 ROS 环境查找。
 if(_res EQUAL 0)
   set(catkin_EXTRAS_DIR "${CMAKE_SOURCE_DIR}/${_out}/cmake")
   include(${catkin_EXTRAS_DIR}/all.cmake NO_POLICY_SCOPE)

@@ -8,8 +8,10 @@
 int main()
 {
     constexpr auto kControlPeriod = std::chrono::microseconds(1000);
+    // 通道编号为 1，第二个参数列出本例要访问的电机 ID。
     CanPort can_port(1, {1});
 
+    // 启动时重新标定零位，后续循环只查询状态。
     can_port.motor_zero_pos_reset();
 
     auto next_tick = std::chrono::steady_clock::now();
@@ -25,6 +27,7 @@ int main()
                         motor.position, motor.velocity, motor.torque);
         }
 
+        // 在上一周期的计划时刻上累加 1 ms，避免把处理时间叠加到周期里。
         next_tick += kControlPeriod;
         std::this_thread::sleep_until(next_tick);
     }

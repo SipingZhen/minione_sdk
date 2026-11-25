@@ -42,6 +42,7 @@ CanPort::CanPort(uint8_t _can_port_id, std::initializer_list<int> id_list)
 CanPort::~CanPort()
 {
     PRINT_INFO_G("[CanPort%d] close", can_port_id);
+    // 接收线程以串口打开状态为循环条件，先关串口再等待线程退出。
     ser_dev.close();
 
     if (ser_recv_thread.joinable())
@@ -99,6 +100,7 @@ void CanPort::init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& m
         exit(1);
     }
 
+    // 建立状态缓存。反馈帧按 ID 更新缓存，控制帧也按 ID 定位槽位。
     for (const auto& it : map_id_name)
     {
         const uint8_t id = it.first;
@@ -133,7 +135,9 @@ void CanPort::init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& m
         exit(1);
     }
     PRINT_INFO_G("[CanPort%d] init", can_port_id);
+    // 通道号从 1 开始，映射到扫描结果中的第 can_port_id 个通信板串口。
     ser_init(ser_list[can_port_id - 1]);
+    // 查询版本和初始化应答由串口接收线程写回。
     update_comm_version();
     if (comm_version.data32 < VER_COMBINE(6, 0, 0))
     {
@@ -156,6 +160,7 @@ void CanPort::init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& m
 
 void CanPort::port_tdata_clean(const uint8_t mode, const uint16_t len)
 {
+    // 命令切换时重建帧头并清空本次命令的载荷区。
     if (prot_tdata.head.s.cmd != mode)
     {
         prot_tdata.head.s.head = PROT_HEAD;
@@ -177,6 +182,7 @@ std::vector<std::string> CanPort::get_ser_list()
         std::transform(hw.begin(), hw.end(), hw.begin(),
             [](unsigned char ch) { return static_cast<char>(std::toupper(ch)); });
 
+        // Linux 和 Windows 的串口枚举结果使用不同格式呈现同一组 USB 标识。
         const bool linux_id = hw.find("VID:PID=CAF1:FFFF") != std::string::npos;
         const bool windows_id = hw.find("VID_CAF1") != std::string::npos &&
                                 hw.find("PID_FFFF") != std::string::npos;
@@ -304,6 +310,7 @@ void CanPort::set_cache_num(uint8_t num)
 
 uint16_t CanPort::get_data_len(uint8_t mode, uint16_t num)
 {
+    // 每个电机槽位占用的字节数由控制模式决定。
     uint8_t motor_one_len = 0;
     switch (mode)
     {
@@ -334,6 +341,7 @@ uint16_t CanPort::get_data_len(uint8_t mode, uint16_t num)
             exit(1);
     }
 
+    // 按 60 字节分段，尾段补齐到协议支持的长度，最后计入数据类型和查询字段。
     uint8_t fdcan_one_len = 60;
     const uint16_t len = motor_one_len * num;
     const uint8_t mul = len / fdcan_one_len;
@@ -379,10 +387,12 @@ uint16_t CanPort::get_data_len(uint8_t mode, uint16_t num)
 
 void CanPort::motor_tdata_clean(uint8_t cmd)
 {
+    // 同一模式下可连续填充多个电机槽位，由调用方用 send() 统一发送。
     if (prot_tdata.head.s.cmd != cmd)
     {
         prot_tdata.head.s.head = PROT_HEAD;
         prot_tdata.head.s.cmd = cmd;
+        // 槽位以 ID 为索引，长度依最高 ID 计算，也包含中间空缺的槽位。
         prot_tdata.head.s.len = get_data_len(cmd, id_max);
 
         if (cmd >= MODE_STOP && cmd <= MODE_BRAKE)
@@ -405,6 +415,7 @@ void CanPort::motor_tdata_clean(uint8_t cmd)
 }
 
 
+// 下面的控制接口将参数编码到 id - 1 对应的槽位，串口写入统一由 send() 完成。
 void CanPort::position(uint8_t id, float pos)
 {
     motor_tdata_clean(MODE_POSITION);
@@ -523,6 +534,7 @@ void CanPort::request_motor_version()
 
 void CanPort::request_motor_state()
 {
+    // 状态查询会立即发送。接收线程随后把应答解码到状态缓存。
     port_tdata_clean(MODE_MOTOR_STATE, 2);
     prot_tdata.data.contr.data_type = TINT16_NOHDR;
     prot_tdata.data.contr.query = QUERY_MODE_FAULT_POS_VEL_TQE;
@@ -544,6 +556,7 @@ void CanPort::request_zero_pos_reset()
 
 uint8_t CanPort::motor_zero_pos_reset()
 {
+    // 先停机并等待，再请求重新标定零位。
     stop();
     send();
     send();
@@ -555,6 +568,7 @@ uint8_t CanPort::motor_zero_pos_reset()
         it.second.flag = 0;
     }
 
+    // 以各电机的应答标志判断是否需要重试。
     for (int i = 0; i < 10; i++)
     {
         request_zero_pos_reset();
@@ -694,6 +708,7 @@ version_s CanPort::get_comm_version(void)
 
 void CanPort::send()
 {
+    // 帧头的命令与长度字段和载荷分别计算 CRC。
     prot_tdata.head.s.crc_head = crc8_ccitt(&(prot_tdata.head.raw[1]), 3);
     prot_tdata.head.s.crc_data = crc8_ccitt(&(prot_tdata.data.raw[0]), prot_tdata.head.s.len);
 
@@ -743,6 +758,7 @@ void CanPort::recv()
 {
     prot_comm2cdc_s prot_rdata = {0};
 
+    // 串口接收线程搜索帧首，再按校验通过的帧头所给长度读取载荷。
     while(ser_dev.isOpen())
     {
         prot_rdata.head.s.head = 0;
@@ -752,6 +768,7 @@ void CanPort::recv()
         {  
             ser_dev.read(&prot_rdata.head.raw[0], 1);
             const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
+            // 某电机 200 ms 未更新时，用约定的位置值 999 标记反馈超时。
             for (auto &it : map_motors_state)
             {
                 if (time - it.second.time >= std::chrono::milliseconds(200))
@@ -804,6 +821,7 @@ void CanPort::recv()
             }
             #endif
 
+            // 通信板应答携带 FDCAN 状态，先保存通道状态，再分派命令应答。
             can_port_state = prot_rdata.data.s.fdcan_state;
             if (can_port_state.fault > FDCAN_STATUS_ERROR_WARNING || can_port_state.fault == FDCAN_STATUS_UNKNOWN)
             {
@@ -831,6 +849,7 @@ void CanPort::recv()
                 switch (prot_rdata.data.s.motor_state.query)
                 {
                 case QUERY_MODE_FAULT_POS_VEL_TQE:
+                    // 扣除查询类型和通道状态字段，按条目长度计算本帧电机数。
                     for (int i = 0; i < (prot_rdata.head.s.len - 1 - 3) / sizeof(query_mode_fault_pos_vel_tqe_t); i++)
                     {
                         auto it = map_motors_state.find(prot_rdata.data.s.motor_state.mfpvt[i].id);

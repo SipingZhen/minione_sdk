@@ -9,6 +9,7 @@ find_package(ament_index_cpp REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
+# 向上查找 SDK 源码目录，也允许构建时指定 HIGHTORQUE_ROBOT_SOURCE_DIR。
 get_filename_component(HIGHTORQUE_ROBOT_PACKAGE_DIR "${CMAKE_CURRENT_SOURCE_DIR}" REALPATH)
 if(NOT HIGHTORQUE_ROBOT_SOURCE_DIR)
   foreach(relative_path "../../.." "../../../..")
@@ -40,6 +41,7 @@ if(COMMAND rosidl_get_typesupport_target)
     ${PROJECT_NAME} "rosidl_typesupport_cpp")
 endif()
 
+# 每个示例单独编译为节点，同时链接核心 SDK 和 ROS 消息相关目标。
 function(add_hightorque_ros2_example target source)
   add_executable(${target} ${source})
   target_compile_definitions(${target} PRIVATE

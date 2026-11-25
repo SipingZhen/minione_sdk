@@ -1,0 +1,258 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Minione humanoid model for MuJoCo.
+  Generated from urdf/Minione.urdf.
+  Units: meters, radians, kilograms.
+  Most meshes are in ../meshes; the waist uses a simplified copy in assets/.
+  Robot collisions are the training URDF primitive model: a box on the waist
+  and on each foot, cylinders on the arm/leg segments, and no colliders on the
+  links the URDF leaves empty (base, head, shoulder pitch/yaw, wrist, hip
+  pitch/yaw, ankle pitch).  Self-collision is enabled to match Isaac Lab's
+  articulation (enabled_self_collisions=True); the primitives are sized to keep
+  the neighbouring links clear of each other.
+
+  Actuator model matches the training config in ../../minione.py:
+  the 25 joints use position servos with the training Kp/Kd (gainprm/biasprm),
+  the training effort limits as forcerange, and the training default pose is
+  stored in the "home" keyframe.  Joint damping is therefore 0 - the Kd term
+  of the position servo is the only damping, exactly as in Isaac Lab.  The
+  armature (0.01) matches minione.py.  Any runtime override of the policy
+  metadata happens in scripts/mujoco/sim2sim_walkrun_minione.py.
+-->
+<mujoco model="Minione">
+  <compiler angle="radian" autolimits="true"/>
+  <option timestep="0.001" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <statistic center="0 0 0.4" extent="1.2"/>
+
+  <default>
+    <!-- Kd is provided by the position servos below, so passive joint damping is 0. -->
+    <joint type="hinge" armature="0.01"/>
+    <default class="visual">
+      <geom type="mesh" contype="0" conaffinity="0" group="1"
+            rgba="0.75 0.78 0.82 1"/>
+    </default>
+    <default class="collision">
+      <geom contype="1" conaffinity="1" group="3"
+            rgba="0.35 0.55 0.75 0.35"/>
+    </default>
+  </default>
+
+  <asset>
+    <mesh name="base_link_mesh" file="../meshes/base_link.STL"/>
+    <mesh name="waist_yaw_link_mesh" file="assets/waist_yaw_link.STL"/>
+    <mesh name="head_yaw_link_mesh" file="../meshes/head_yaw_link.STL"/>
+    <mesh name="head_pitch_link_mesh" file="../meshes/head_pitch_link.STL"/>
+    <mesh name="l_arm_pitch_link_mesh" file="../meshes/l_arm_pitch_link.STL"/>
+    <mesh name="l_arm_roll_link_mesh" file="../meshes/l_arm_roll_link.STL"/>
+    <mesh name="l_arm_yaw_link_mesh" file="../meshes/l_arm_yaw_link.STL"/>
+    <mesh name="l_elbow_pitch_link_mesh" file="../meshes/l_elbow_pitch_link.STL"/>
+    <mesh name="l_wrist_roll_link_mesh" file="../meshes/l_wrist_roll_link.STL"/>
+    <mesh name="r_arm_pitch_link_mesh" file="../meshes/r_arm_pitch_link.STL"/>
+    <mesh name="r_arm_roll_link_mesh" file="../meshes/r_arm_roll_link.STL"/>
+    <mesh name="r_arm_yaw_link_mesh" file="../meshes/r_arm_yaw_link.STL"/>
+    <mesh name="r_elbow_pitch_link_mesh" file="../meshes/r_elbow_pitch_link.STL"/>
+    <mesh name="r_wrist_roll_link_mesh" file="../meshes/r_wrist_roll_link.STL"/>
+    <mesh name="r_leg_pitch_link_mesh" file="../meshes/r_leg_pitch_link.STL"/>
+    <mesh name="r_leg_roll_link_mesh" file="../meshes/r_leg_roll_link.STL"/>
+    <mesh name="r_leg_yaw_link_mesh" file="../meshes/r_leg_yaw_link.STL"/>
+    <mesh name="r_knee_pitch_link_mesh" file="../meshes/r_knee_pitch_link.STL"/>
+    <mesh name="r_ankle_pitch_link_mesh" file="../meshes/r_ankle_pitch_link.STL"/>
+    <mesh name="r_ankle_roll_link_mesh" file="../meshes/r_ankle_roll_link.STL"/>
+    <mesh name="l_leg_pitch_link_mesh" file="../meshes/l_leg_pitch_link.STL"/>
+    <mesh name="l_leg_roll_link_mesh" file="../meshes/l_leg_roll_link.STL"/>
+    <mesh name="l_leg_yaw_link_mesh" file="../meshes/l_leg_yaw_link.STL"/>
+    <mesh name="l_knee_pitch_link_mesh" file="../meshes/l_knee_pitch_link.STL"/>
+    <mesh name="l_ankle_pitch_link_mesh" file="../meshes/l_ankle_pitch_link.STL"/>
+    <mesh name="l_ankle_roll_link_mesh" file="../meshes/l_ankle_roll_link.STL"/>
+  </asset>
+
+  <worldbody>
+    <light name="key_light" pos="0 0 3" dir="0 0 -1"
+           directional="true" castshadow="true"/>
+    <geom name="floor" type="plane" size="3 3 0.02"
+          rgba="0.65 0.65 0.65 1" contype="1" conaffinity="1"
+          friction="1 0.005 0.0001"/>
+
+    <body name="base_link" pos="0 0 0.559">
+      <freejoint name="root"/>
+      <inertial pos="-2.0123E-16 -4.459E-15 -0.047423" mass="1.8303" fullinertia="0.0012232 0.001687 0.0013438 -7.9131E-07 -2.5427E-19 -2.5972E-17"/>
+      <geom class="visual" mesh="base_link_mesh"/>
+      <body name="waist_yaw_link" pos="0 0 0">
+        <joint name="waist_yaw_joint" pos="0 0 0" axis="0 0 1" range="-3.1067 3.1067" limited="true"/>
+        <inertial pos="0.00309211923556997 -8.57125541698923E-05 0.141791123993911" mass="5.08615372151838" fullinertia="0.0128701461907259 0.00649537697467161 0.0123731643593637 1.12616614735463E-05 2.3074750892611E-05 3.55487775522485E-06"/>
+        <geom class="visual" mesh="waist_yaw_link_mesh"/>
+        <geom class="collision" name="urdf_collision_0" type="box" size="0.0665 0.1185 0.14705" pos="0 0 0.14705"/>
+        <body name="head_yaw_link" pos="0 0 0.2941">
+          <joint name="head_yaw_joint" pos="0 0 0" axis="0 0 -1" range="-3.1067 3.1067" limited="true"/>
+          <inertial pos="-4.69592346003245E-05 0.00299768692123786 0.022128707609251" mass="0.174210742442611" fullinertia="2.72028789847611E-05 4.36258095272425E-05 2.82534536621983E-05 -1.26757157682E-08 -1.4147885399589E-07 6.48146506698162E-09"/>
+          <geom class="visual" mesh="head_yaw_link_mesh"/>
+          <body name="head_pitch_link" pos="0 0 0.025">
+            <joint name="head_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.0944 2.0944" limited="true"/>
+            <inertial pos="-0.000283896870144573 0.00141458216979379 0.039985238969512" mass="0.40266181210553" fullinertia="0.000224919759035078 3.82871127706702E-05 0.000226037066203973 3.23611577615893E-06 5.112362398983E-07 -8.6713068346381E-08"/>
+            <geom class="visual" mesh="head_pitch_link_mesh"/>
+          </body>
+        </body>
+        <body name="l_arm_pitch_link" pos="0 0.119400000000015 0.197999999999884">
+          <joint name="l_arm_pitch_joint" pos="0 0 0" axis="0 1 0" range="-3.1067 3.1067" limited="true"/>
+          <inertial pos="-0.00154222070606993 0.0394012610074289 -0.000125848518042683" mass="0.531483063200582" fullinertia="0.000258293583296455 0.000156199037198156 0.000158963876690485 1.06545331215779E-07 2.06648744925097E-07 1.77888005032825E-06"/>
+          <geom class="visual" mesh="l_arm_pitch_link_mesh"/>
+          <body name="l_arm_roll_link" pos="0 0.05 0">
+            <joint name="l_arm_roll_joint" pos="0 0 0" axis="-1 0 0" range="-3.1416 0" limited="true"/>
+            <inertial pos="0.00123273674367082 0.000119355936778531 -0.0852506744216966" mass="0.546166738994303" fullinertia="0.000230345479863455 0.000220644504187134 0.000211393191832961 1.76766218457455E-06 1.81627144505136E-06 -2.10067131006309E-07"/>
+            <geom class="visual" mesh="l_arm_roll_link_mesh"/>
+            <geom class="collision" name="urdf_collision_1" type="cylinder" size="0.03 0.06495" pos="0 0 -0.04495"/>
+            <body name="l_arm_yaw_link" pos="0 0 -0.129399999999961">
+              <joint name="l_arm_yaw_joint" pos="0 0 0" axis="0 0 -1" range="-3.106686069 3.106686069" limited="true"/>
+              <inertial pos="0.000120749981860985 -0.000911330095113655 -0.0359657620493516" mass="0.475697744957602" fullinertia="0.0001343687776688 0.000222123404705123 0.000139463641349464 -2.95928297204659E-08 -1.77526470597329E-06 1.75501020577833E-07"/>
+              <geom class="visual" mesh="l_arm_yaw_link_mesh"/>
+              <body name="l_elbow_pitch_link" pos="0 0 -0.041">
+                <joint name="l_elbow_pitch_joint" pos="0 0 0" axis="0 -1 0" range="-1.7104 1.7104" limited="true"/>
+                <inertial pos="7.94139978724309E-05 -0.00127206211146641 -0.0878608818788902" mass="0.416239346683164" fullinertia="0.000145459905064615 0.000162443187226624 0.000154435442623853 5.32867272799142E-07 1.43657687057493E-10 -4.95774000490457E-07"/>
+                <geom class="visual" mesh="l_elbow_pitch_link_mesh"/>
+                <geom class="collision" name="urdf_collision_2" type="cylinder" size="0.034 0.0817" pos="0 0 -0.0817"/>
+                <body name="l_wrist_roll_link" pos="0 0 -0.1634">
+                  <joint name="l_wrist_roll_joint" pos="0 0 0" axis="0 0 1" range="-3.1067 3.1067" limited="true"/>
+                  <inertial pos="-9.2826E-13 -7.8548E-15 0.0040359" mass="0.040687" fullinertia="2.7176E-06 2.7176E-06 4.962E-06 -8.0914E-22 6.4482E-18 1.3723E-19"/>
+                  <geom class="visual" mesh="l_wrist_roll_link_mesh"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+        <body name="r_arm_pitch_link" pos="0 -0.119399999999985 0.197999999999902">
+          <joint name="r_arm_pitch_joint" pos="0 0 0" axis="0 -1 0" range="-3.1067 3.1067" limited="true"/>
+          <inertial pos="-0.00077449907480362 -0.0394012610074289 0.000125848518250787" mass="0.531483063200582" fullinertia="0.000258293583296452 0.000156199037198156 0.000158963876690487 -2.81558749293161E-08 -2.06648745486048E-07 1.77888005032897E-06"/>
+          <geom class="visual" mesh="r_arm_pitch_link_mesh"/>
+          <body name="r_arm_roll_link" pos="0 -0.05 0">
+            <joint name="r_arm_roll_joint" pos="0 0 0" axis="-1 0 0" range="0 3.1416" limited="true"/>
+            <inertial pos="-0.0012327367441884 -0.00011935593679141 -0.0852506744216897" mass="0.546166738994303" fullinertia="0.000230345479863435 0.000220644504187134 0.000211393191832981 1.76766218457518E-06 -1.81627144519347E-06 2.10067130994509E-07"/>
+            <geom class="visual" mesh="r_arm_roll_link_mesh"/>
+            <geom class="collision" name="urdf_collision_3" type="cylinder" size="0.03 0.06495" pos="0 0 -0.04495"/>
+            <body name="r_arm_yaw_link" pos="0 0 -0.1294">
+              <joint name="r_arm_yaw_joint" pos="0 0 0" axis="0 0 -1" range="-3.1067 3.1067" limited="true"/>
+              <inertial pos="-0.000120749982776884 0.000911330095108187 -0.0359657620493512" mass="0.475697744957603" fullinertia="0.00013436877766882 0.000222123404705124 0.000139463641349446 -2.95928297217472E-08 1.77526470600139E-06 -1.75501020590069E-07"/>
+              <geom class="visual" mesh="r_arm_yaw_link_mesh"/>
+              <body name="r_elbow_pitch_link" pos="0 0 -0.041">
+                <joint name="r_elbow_pitch_joint" pos="0 0 0" axis="0 1 0" range="-1.7104 1.7104" limited="true"/>
+                <inertial pos="-7.94141269003443E-05 0.00127206200863703 -0.08786088187889" mass="0.416239346683165" fullinertia="0.000145459905064615 0.000162443187226624 0.000154435442623853 5.32867272801906E-07 -1.43670349803199E-10 4.95773990327634E-07"/>
+                <geom class="visual" mesh="r_elbow_pitch_link_mesh"/>
+                <geom class="collision" name="urdf_collision_4" type="cylinder" size="0.034 0.0817" pos="0 0 -0.0817"/>
+                <body name="r_wrist_roll_link" pos="0 0 -0.163399999999897">
+                  <joint name="r_wrist_roll_joint" pos="0 0 0" axis="0 0 1" range="-3.1067 3.1067" limited="true"/>
+                  <inertial pos="-9.28271348676901E-13 8.52096171399808E-15 0.00403586204520084" mass="0.0406874258515255" fullinertia="2.71759034063029E-06 2.71759034063029E-06 4.96196871041633E-06 -2.03768976078379E-22 6.44865122371919E-18 1.96374825989679E-19"/>
+                  <geom class="visual" mesh="r_wrist_roll_link_mesh"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="r_leg_pitch_link" pos="0 -0.058 -0.0475">
+        <joint name="r_leg_pitch_joint" pos="0 0 0" axis="0 1 0" range="-2.0944 2.0944" limited="true"/>
+        <inertial pos="0.00664699368642619 -0.0418025855143677 -0.0427107730400646" mass="0.946367163549354" fullinertia="0.00101616624806245 0.000605679994714017 0.000493767361141874 9.4569863762444E-07 1.09226352838901E-06 -4.55977756272562E-05"/>
+        <geom class="visual" mesh="r_leg_pitch_link_mesh"/>
+        <body name="r_leg_roll_link" pos="0 -0.0465 -0.05">
+          <joint name="r_leg_roll_joint" pos="0 0 0" axis="-1 0 0" range="-0.7854 1.5708" limited="true"/>
+          <inertial pos="-0.000455610910607612 0.000158081047821126 -0.0791790883901381" mass="0.834946979405102" fullinertia="0.000392132638806794 0.000397168958477894 0.000559819792716034 -2.61462940897643E-06 -9.42648834082541E-07 1.84075201202674E-08"/>
+          <geom class="visual" mesh="r_leg_roll_link_mesh"/>
+          <geom class="collision" name="urdf_collision_5" type="cylinder" size="0.038 0.07245" pos="0 0 -0.04555"/>
+          <body name="r_leg_yaw_link" pos="0 0 -0.121999999999975">
+            <joint name="r_leg_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.618 2.618" limited="true"/>
+            <inertial pos="-5.60232416013662E-13 0.00105801949026499 -0.03129675694589" mass="0.236231819651074" fullinertia="0.00013993881829993 0.000134694749836345 0.000115908273081171 -2.78136043523479E-18 -6.78257884656664E-17 -9.72508574296898E-07"/>
+            <geom class="visual" mesh="r_leg_yaw_link_mesh"/>
+            <body name="r_knee_pitch_link" pos="0 0 -0.0660000000000761">
+              <joint name="r_knee_pitch_joint" pos="0 0 0" axis="0 -1 0" range="-1.5708 1.8326" limited="true"/>
+              <inertial pos="-0.000505684241293838 -0.0019650794018891 -0.0893833366099102" mass="2.70563634356735" fullinertia="0.00198692487590199 0.00264327350402167 0.00123490643169825 4.39318267235862E-07 1.07776386566967E-06 -1.17796190295136E-05"/>
+              <geom class="visual" mesh="r_knee_pitch_link_mesh"/>
+              <geom class="collision" name="urdf_collision_6" type="cylinder" size="0.04 0.0875" pos="0 0 -0.0875"/>
+              <body name="r_ankle_pitch_link" pos="0 0 -0.235999999999923">
+                <joint name="r_ankle_pitch_joint" pos="0 0 0" axis="0 1 0" range="-0.5236 0.87266" limited="true"/>
+                <inertial pos="-1.33301009119791E-12 0.00114279297207726 -9.99200722162641E-16" mass="0.0604696513215206" fullinertia="6.24945303448727E-06 7.03921678100836E-06 9.44352764605484E-06 -2.0747569896681E-20 8.64364596890007E-18 1.68392775682643E-19"/>
+                <geom class="visual" mesh="r_ankle_pitch_link_mesh"/>
+                <body name="r_ankle_roll_link" pos="0 0 0">
+                  <joint name="r_ankle_roll_joint" pos="0 0 0" axis="-1 0 0" range="-0.34907 0.34907" limited="true"/>
+                  <inertial pos="0.0132187311484535 5.58526227575906E-06 -0.0261498111855656" mass="0.386734298132539" fullinertia="0.000133208462951073 0.000621934946109073 0.000724618978449023 1.01666138864918E-09 1.86303744688218E-07 1.09749346704205E-08"/>
+                  <geom class="visual" mesh="r_ankle_roll_link_mesh"/>
+                  <geom class="collision" name="urdf_collision_7" type="box" size="0.0825 0.0391 0.0155" pos="0.0253 0 -0.0215"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+      <body name="l_leg_pitch_link" pos="0 0.058 -0.0475">
+        <joint name="l_leg_pitch_joint" pos="0 0 0" axis="0 -1 0" range="-2.0944 2.0944" limited="true"/>
+        <inertial pos="0.00698562038337365 0.0416965306121473 -0.042816828" mass="0.946367164" fullinertia="0.001016166 0.000600701 0.000498746 9.66E-07 -1.11E-06 4.56E-05"/>
+        <geom class="visual" mesh="l_leg_pitch_link_mesh"/>
+        <body name="l_leg_roll_link" pos="0 0.0465 -0.05">
+          <joint name="l_leg_roll_joint" pos="0 0 0" axis="-1 0 0" range="-1.5708 0.7854" limited="true"/>
+          <inertial pos="-0.000182467533070288 -0.000158080792610094 -0.0791790883901389" mass="0.834946979405102" fullinertia="0.000392132638806794 0.000397168958477894 0.000559819792716036 -2.61462940897606E-06 -1.03999773875989E-06 -1.84071249317958E-08"/>
+          <geom class="visual" mesh="l_leg_roll_link_mesh"/>
+          <geom class="collision" name="urdf_collision_8" type="cylinder" size="0.038 0.07245" pos="0 0 -0.04555"/>
+          <body name="l_leg_yaw_link" pos="0 0 -0.121999999999975">
+            <joint name="l_leg_yaw_joint" pos="0 0 0" axis="0 0 1" range="-2.618 2.618" limited="true"/>
+            <inertial pos="-5.60232416013662E-13 -0.00105801949026962 -0.0312967569458897" mass="0.236231819651074" fullinertia="0.00013993881829993 0.000134694749836345 0.00011590827308117 2.75695431647917E-18 -6.7835294165982E-17 9.72508574294095E-07"/>
+            <geom class="visual" mesh="l_leg_yaw_link_mesh"/>
+            <body name="l_knee_pitch_link" pos="0 0 -0.0660000000000762">
+              <joint name="l_knee_pitch_joint" pos="0 0 0" axis="0 -1 0" range="-1.5708 1.8326" limited="true"/>
+              <inertial pos="-0.000198001118479257 0.00199533887219004 -0.0883205685616489" mass="2.67630342270857" fullinertia="0.00198900392860849 0.00264289147763706 0.00122702819567371 3.45687085374765E-07 1.07776386563839E-06 -1.17596171964132E-05"/>
+              <geom class="visual" mesh="l_knee_pitch_link_mesh"/>
+              <geom class="collision" name="urdf_collision_9" type="cylinder" size="0.04 0.0875" pos="0 0 -0.0875"/>
+              <body name="l_ankle_pitch_link" pos="0 0 -0.235999999999923">
+                <joint name="l_ankle_pitch_joint" pos="0 0 0" axis="0 -1 0" range="-0.5236 0.87266" limited="true"/>
+                <inertial pos="-1.33245497968559E-12 -0.00114279297208371 -1.77635683940025E-15" mass="0.0604696513215217" fullinertia="6.24945303448734E-06 7.03921678100849E-06 9.44352764605496E-06 2.25821292740908E-20 8.64572612371615E-18 2.07523129851226E-19"/>
+                <geom class="visual" mesh="l_ankle_pitch_link_mesh"/>
+                <body name="l_ankle_roll_link" pos="0 0 0">
+                  <joint name="l_ankle_roll_joint" pos="0 0 0" axis="-1 0 0" range="-0.34907 0.34907" limited="true"/>
+                  <inertial pos="0.0132187311484532 5.5852622805469E-06 -0.0261498111853419" mass="0.386734298132535" fullinertia="0.000133208462951072 0.000621934946109063 0.000724618978449011 1.01666139181055E-09 1.86303744687814E-07 1.09749346681555E-08"/>
+                  <geom class="visual" mesh="l_ankle_roll_link_mesh"/>
+                  <geom class="collision" name="urdf_collision_10" type="box" size="0.0825 0.0391 0.0155" pos="0.0253 0 -0.0215"/>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>
+      </body>
+    </body>
+  </worldbody>
+
+  <actuator>
+    <!-- Position servos with the training gains and effort limits from
+         ../../minione.py (MINIONE_*_KP / MINIONE_*_KD / MINIONE_*_EFFORT):
+           force = kp * (ctrl - q) - kd * qdot,  |force| <= effort.
+         ctrl is a joint-angle target in radians. -->
+    <position name="waist_yaw_joint_motor" joint="waist_yaw_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+    <position name="head_yaw_joint_motor" joint="head_yaw_joint" kp="17.0" kv="1.0" forcerange="-1.8 1.8"/>
+    <position name="head_pitch_joint_motor" joint="head_pitch_joint" kp="17.0" kv="1.0" forcerange="-1.8 1.8"/>
+    <position name="l_arm_pitch_joint_motor" joint="l_arm_pitch_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="l_arm_roll_joint_motor" joint="l_arm_roll_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="l_arm_yaw_joint_motor" joint="l_arm_yaw_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="l_elbow_pitch_joint_motor" joint="l_elbow_pitch_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="l_wrist_roll_joint_motor" joint="l_wrist_roll_joint" kp="33.0" kv="2.0" forcerange="-10 10"/>
+    <position name="r_arm_pitch_joint_motor" joint="r_arm_pitch_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="r_arm_roll_joint_motor" joint="r_arm_roll_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="r_arm_yaw_joint_motor" joint="r_arm_yaw_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="r_elbow_pitch_joint_motor" joint="r_elbow_pitch_joint" kp="175.0" kv="11.0" forcerange="-21 21"/>
+    <position name="r_wrist_roll_joint_motor" joint="r_wrist_roll_joint" kp="33.0" kv="2.0" forcerange="-10 10"/>
+    <position name="r_leg_pitch_joint_motor" joint="r_leg_pitch_joint" kp="263.0" kv="17.0" forcerange="-60 60"/>
+    <position name="r_leg_roll_joint_motor" joint="r_leg_roll_joint" kp="263.0" kv="17.0" forcerange="-60 60"/>
+    <position name="r_leg_yaw_joint_motor" joint="r_leg_yaw_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+    <position name="r_knee_pitch_joint_motor" joint="r_knee_pitch_joint" kp="263.0" kv="17.0" forcerange="-60 60"/>
+    <position name="r_ankle_pitch_joint_motor" joint="r_ankle_pitch_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+    <position name="r_ankle_roll_joint_motor" joint="r_ankle_roll_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+    <position name="l_leg_pitch_joint_motor" joint="l_leg_pitch_joint" kp="263.0" kv="17.0" forcerange="-60 60"/>
+    <position name="l_leg_roll_joint_motor" joint="l_leg_roll_joint" kp="263.0" kv="17.0" forcerange="-60 60"/>
+    <position name="l_leg_yaw_joint_motor" joint="l_leg_yaw_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+    <position name="l_knee_pitch_joint_motor" joint="l_knee_pitch_joint" kp="263.0" kv="17.0" forcerange="-60 60"/>
+    <position name="l_ankle_pitch_joint_motor" joint="l_ankle_pitch_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+    <position name="l_ankle_roll_joint_motor" joint="l_ankle_roll_joint" kp="263.0" kv="17.0" forcerange="-36 36"/>
+  </actuator>
+
+  <keyframe>
+    <!-- Training default pose: minione.py MINIONE_25DOF_DEFAULT_JOINT_POS at the
+         InitialStateCfg root height 0.586132 m.  ctrl repeats the joint angles
+         so mj_resetDataKeyframe() also holds the pose with the position servos. -->
+    <key name="home" qpos="0 0 0.586132 1 0 0 0 0 0 0 0 -0.25 0 0 0 0 0.25 0 0 0 -0.1 0 0 -0.2 -0.1 0 0.1 0 0 -0.2 0.1 0"
+         ctrl="0 0 0 0 -0.25 0 0 0 0 0.25 0 0 0 -0.1 0 0 -0.2 -0.1 0 0.1 0 0 -0.2 0.1 0"/>
+  </keyframe>
+</mujoco>

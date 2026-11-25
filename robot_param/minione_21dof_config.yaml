@@ -1,0 +1,2 @@
+# 用作 ROS2 的 robot_config 参数。当前拓扑等待实机地址确认。
+param_file: "./minione_21dof_params.yaml"

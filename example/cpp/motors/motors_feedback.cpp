@@ -13,11 +13,12 @@ int main()
     constexpr auto kControlPeriod = std::chrono::microseconds(1000);
     std::signal(SIGINT, [](int) { exit_flag.store(true); });
 
+    // 入口 YAML 决定要创建的 CAN 通道和电机列表，路径相对于当前工作目录。
     Robot robot("../robot_param/robot_config.yaml");
 
     auto next_tick = std::chrono::steady_clock::now();
 
-    // 只查询并通过 robot.motors 打印反馈，不下发任何电机控制指令。
+    // 循环中发送状态查询，并打印接收线程维护的最新反馈缓存。
     while (!exit_flag.load())
     {
         for (Motor& motor : robot.motors)
@@ -36,10 +37,12 @@ int main()
             }
         }
 
+        // 在上一周期的计划时刻上累加 1 ms，避免把处理时间叠加到周期里。
         next_tick += kControlPeriod;
         std::this_thread::sleep_until(next_tick);
     }
 
+    // Ctrl+C 结束循环后，准备并发送停机命令。
     robot.stop();
     robot.send();
     return 0;

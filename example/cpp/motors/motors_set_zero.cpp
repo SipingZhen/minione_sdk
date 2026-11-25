@@ -7,8 +7,10 @@
 int main()
 {
     constexpr auto kControlPeriod = std::chrono::microseconds(1000);
+    // 入口 YAML 决定要创建的 CAN 通道和电机列表，路径相对于当前工作目录。
     Robot robot("../robot_param/robot_config.yaml");
 
+    // 启动时重新标定零位，后续循环只查询状态。
     robot.motor_zero_pos_reset();
 
     auto next_tick = std::chrono::steady_clock::now();
@@ -24,6 +26,7 @@ int main()
                         state->position, state->velocity, state->torque);
         }
 
+        // 在上一周期的计划时刻上累加 1 ms，避免把处理时间叠加到周期里。
         next_tick += kControlPeriod;
         std::this_thread::sleep_until(next_tick);
     }

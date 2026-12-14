@@ -1,0 +1,28 @@
+# Deployed joint order and control parameters exported in policy.onnx.
+run:
+  joint_names:
+    - l_leg_pitch_joint
+    - r_leg_pitch_joint
+    - waist_yaw_joint
+    - l_leg_roll_joint
+    - r_leg_roll_joint
+    - l_arm_pitch_joint
+    - r_arm_pitch_joint
+    - l_leg_yaw_joint
+    - r_leg_yaw_joint
+    - l_arm_roll_joint
+    - r_arm_roll_joint
+    - l_knee_pitch_joint
+    - r_knee_pitch_joint
+    - l_arm_yaw_joint
+    - r_arm_yaw_joint
+    - l_ankle_pitch_joint
+    - r_ankle_pitch_joint
+    - l_elbow_pitch_joint
+    - r_elbow_pitch_joint
+    - l_ankle_roll_joint
+    - r_ankle_roll_joint
+  default_joint_pos: [0.100, -0.100, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, 0.000, -0.250, 0.250, -0.200, -0.200, 0.000, 0.000, 0.100, -0.100, 0.000, 0.000, 0.000, 0.000]
+  action_scale: [0.057, 0.057, 0.034, 0.057, 0.057, 0.030, 0.030, 0.034, 0.034, 0.030, 0.030, 0.057, 0.057, 0.030, 0.030, 0.051, 0.051, 0.030, 0.030, 0.051, 0.051]
+  joint_stiffness: [263.000, 263.000, 263.000, 263.000, 263.000, 175.000, 175.000, 263.000, 263.000, 175.000, 175.000, 263.000, 263.000, 175.000, 175.000, 263.000, 263.000, 175.000, 175.000, 263.000, 263.000]
+  joint_damping: [17.000, 17.000, 17.000, 17.000, 17.000, 11.000, 11.000, 17.000, 17.000, 11.000, 11.000, 17.000, 17.000, 11.000, 11.000, 17.000, 17.000, 11.000, 11.000, 17.000, 17.000]

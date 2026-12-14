@@ -7,6 +7,8 @@
 #include "common_macros.h"
 #include "version.h"
 
+#include <atomic>
+#include <mutex>
 #include <vector>
 #include <thread>
 #include <map>
@@ -36,10 +38,12 @@ typedef struct
 class CanPort
 {
 public:
-    fdcan_state_s can_port_state;
+    fdcan_state_s can_port_state{FDCAN_STATUS_UNKNOWN, 0, 0};
     std::map<int, motor_state_t> map_motors_state;
 
     CanPort(uint8_t _can_port_id, const std::map<uint8_t, std::string>& map_id_name);
+    CanPort(uint8_t port_id, const std::map<uint8_t, std::string>& motors, const std::string& device);
+    static std::vector<std::string> get_ser_list();
     CanPort(uint8_t _can_port_id, std::initializer_list<int> id_list);
     ~CanPort();
 
@@ -69,9 +73,13 @@ public:
     uint8_t motor_zero_pos_reset(void);
 
     motor_state_t *get_motor_state(uint8_t id);
+    // 复制接收缓存，供控制线程读取同一帧的反馈。
+    bool get_motor_state(uint8_t id, motor_state_t& state);
 
     void send(void);
+    bool send_checked();
     fdcan_state_s *get_can_port_state(void);
+    fdcan_state_s copy_can_port_state();
     version_s get_sdk_version(void);
     version_s get_comm_version(void);
 private:
@@ -79,17 +87,19 @@ private:
     version_s sdk_version;   // SDK 版本号
     uint8_t can_port_id = 0;
 
-    prot_cdc2comm_s prot_tdata;
+    prot_cdc2comm_s prot_tdata{};
     serial::Serial ser_dev;
+    std::mutex feedback_mutex;
     std::thread ser_recv_thread;
+    std::atomic<bool> stop_recv{false};
     int id_max = 0;
 
     uint8_t comm_init_flag = 0;
     uint8_t set_cache_num_flag = 0;
 
-    void init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& map_id_name);
-    
-    std::vector<std::string> get_ser_list();
+    void init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& map_id_name,
+              const std::string& device = {});
+
     void ser_init(std::string port_name);
     void port_tdata_clean(const uint8_t mode, const uint16_t len);
     void comm_init(void);

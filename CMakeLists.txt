@@ -1,5 +1,5 @@
-cmake_minimum_required(VERSION 3.5...3.30)
-project(hightorque_fdcan)
+cmake_minimum_required(VERSION 3.16...3.30)
+project(minione_deployment_sdk)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
@@ -57,6 +57,7 @@ set(DEMO_FILES
     example/cpp/motors/motors_feedback.cpp
     example/cpp/motors/motors_move_zero.cpp
     example/cpp/motors/motors_run.cpp
+    example/cpp/motors/motors_sine_5can.cpp
     example/cpp/motors/motors_set_zero.cpp
 )
 
@@ -72,4 +73,8 @@ if(HIGHTORQUE_BUILD_DEMO)
             hightorque_robot
         )
     endforeach()
+endif()
+
+if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
+    add_subdirectory(minione_sdk minione-deploy)
 endif()

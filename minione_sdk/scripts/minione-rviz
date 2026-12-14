@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Orin host entry point. Never start the policy or accept effort commands.
+set -euo pipefail
+mode=${1:---offline}
+if (( $# )); then shift; fi
+root="$HOME/deploy/minione_sdk"
+command=(ros2 launch /etc/minione-preview.launch.py)
+case "$mode" in
+    --offline) [[ $# == 0 ]] || exit 2 ;;
+    --imu|--live)
+        command=("$root/run.sh" --rviz --imu-frame waist_yaw_link)
+        port=auto
+        while (( $# )); do
+            case "$1" in
+                --imu-port) port=${2:?missing IMU port}; shift 2 ;;
+                --imu-baud|--imu-mount-deg) command+=("$1" "${2:?missing value}"); shift 2 ;;
+                *) echo "Unknown preview option: $1" >&2; exit 2 ;;
+            esac
+        done
+        if [[ "$port" == auto ]]; then
+            devices=(/dev/serial/by-id/usb-Silicon_Labs_CP2102N_*-if*-port*)
+            [[ ${#devices[@]} -eq 1 && -c ${devices[0]} ]] ||
+                { echo "Specify the Yesense device with --imu-port PATH" >&2; exit 1; }
+            port=${devices[0]}
+        fi
+        [[ -c "$port" ]] || { echo "Missing IMU: $port" >&2; exit 1; }
+        command+=(--imu-port "$port")
+        if [[ "$mode" == --imu ]]; then
+            command+=(--imu-only)
+        else
+            command+=(--feedback-only)
+            # The seven interfaces on HT_COMM_7CAN are numbered 00,02,...,0c.
+            # Use the USB interface, never the order of ttyACM* device names.
+            boards=(/dev/serial/by-id/usb-Livelybot_HT_COMM_7CAN_*-if00)
+            [[ ${#boards[@]} -eq 1 && -c ${boards[0]} ]] ||
+                { echo "Expected a single HT_COMM_7CAN" >&2; exit 1; }
+            for bus in 1 2 4 5 7; do
+                printf -v device '%s%02x' "${boards[0]%00}" "$((2*(bus-1)))"
+                [[ -c "$device" ]] || { echo "Missing CAN $bus: $device" >&2; exit 1; }
+                command+=(--can-port "$bus=$device")
+            done
+        fi ;;
+    *) echo "Usage: minione-rviz [--offline | --imu | --live] [--imu-port PATH] [--imu-mount-deg R,P,Y]" >&2
+       exit 2 ;;
+esac
+if systemctl --user is-active --quiet minione-rviz.service; then
+    echo "Close the current RViz preview before switching modes." >&2
+    exit 1
+fi
+exec systemd-run --user --collect --unit=minione-rviz --property=KillSignal=SIGINT \
+    /usr/local/bin/minione-ros2 --display env ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=106 "${command[@]}"

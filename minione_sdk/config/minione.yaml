@@ -1,0 +1,33 @@
+# CAN 为逻辑编号。auto 沿用通信板枚举顺序，也可逐路填写 /dev/serial/by-id/... 等路径。
+# 每条肢体的 ID 从靠近腰部到末端递增。
+can_ports: {1: auto, 2: auto, 4: auto, 5: auto, 7: auto}
+# direction 默认为 +1，zero_rad 默认为 0，ratio 默认为 1。部署时逐轴核对。
+# max_effort_nm 为关节侧允许的命令绝对值。按实机确认值填写后才可下发力矩。
+period_ms: 20     # 状态发布和空闲反馈查询，50 Hz
+pd_period_ms: 2   # 真机输出期间读取反馈、重算 PD 和发送力矩，500 Hz
+feedback_timeout_ms: 150
+command_timeout_ms: 200
+# 整机策略启用前需核对踝机构。direct 用于独立驱动，parallel 需要实际解算器。
+ankle_mode: unconfigured
+joints:
+  waist_yaw_joint:      {can: 1, id: 1, max_effort_nm: 0}
+  r_leg_pitch_joint:    {can: 2, id: 1, max_effort_nm: 0}
+  r_leg_roll_joint:     {can: 2, id: 2, max_effort_nm: 0}
+  r_leg_yaw_joint:      {can: 2, id: 3, max_effort_nm: 0}
+  r_knee_pitch_joint:   {can: 2, id: 4, max_effort_nm: 0}
+  r_ankle_pitch_joint:  {can: 2, id: 5, max_effort_nm: 0}
+  r_ankle_roll_joint:   {can: 2, id: 6, max_effort_nm: 0}
+  l_leg_pitch_joint:    {can: 7, id: 1, max_effort_nm: 0}
+  l_leg_roll_joint:     {can: 7, id: 2, max_effort_nm: 0}
+  l_leg_yaw_joint:      {can: 7, id: 3, max_effort_nm: 0}
+  l_knee_pitch_joint:   {can: 7, id: 4, max_effort_nm: 0}
+  l_ankle_pitch_joint:  {can: 7, id: 5, max_effort_nm: 0}
+  l_ankle_roll_joint:   {can: 7, id: 6, max_effort_nm: 0}
+  l_arm_pitch_joint:    {can: 4, id: 1, max_effort_nm: 0}
+  l_arm_roll_joint:     {can: 4, id: 2, max_effort_nm: 0}
+  l_arm_yaw_joint:      {can: 4, id: 3, max_effort_nm: 0}
+  l_elbow_pitch_joint:  {can: 4, id: 4, max_effort_nm: 0}
+  r_arm_pitch_joint:    {can: 5, id: 1, max_effort_nm: 0}
+  r_arm_roll_joint:     {can: 5, id: 2, max_effort_nm: 0}
+  r_arm_yaw_joint:      {can: 5, id: 3, max_effort_nm: 0}
+  r_elbow_pitch_joint:  {can: 5, id: 4, max_effort_nm: 0}

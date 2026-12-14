@@ -16,9 +16,10 @@ static FILE *canport_log_file[256] = {};
 #endif
 
 
-static std::vector<std::string> ser_list{};
-
-
+CanPort::CanPort(uint8_t port_id, const std::map<uint8_t, std::string>& motors, const std::string& device)
+{
+    init(port_id, motors, device);
+}
 
 CanPort::CanPort(uint8_t _can_port_id, const std::map<uint8_t, std::string>& map_id_name)
 {
@@ -42,13 +43,13 @@ CanPort::CanPort(uint8_t _can_port_id, std::initializer_list<int> id_list)
 CanPort::~CanPort()
 {
     PRINT_INFO_G("[CanPort%d] close", can_port_id);
-    // 接收线程以串口打开状态为循环条件，先关串口再等待线程退出。
-    ser_dev.close();
-
+    // 等待读取完成后再关闭串口，避免接收线程使用已关闭的文件描述符。
+    stop_recv.store(true);
     if (ser_recv_thread.joinable())
     {
         ser_recv_thread.join();
     }
+    ser_dev.close();
 
 #ifdef CANPORT_LOG_PATH
     std::lock_guard<std::mutex> lock(canport_log_mutex[can_port_id]);
@@ -61,7 +62,8 @@ CanPort::~CanPort()
 }
 
 
-void CanPort::init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& map_id_name)
+void CanPort::init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& map_id_name,
+                   const std::string& device)
 {
     sdk_version.data32 = HIGHTORQUE_ROBOT_VERSION;
     comm_version.data32 = 0;
@@ -119,29 +121,28 @@ void CanPort::init(uint8_t _can_port_id, const std::map<uint8_t, std::string>& m
         map_motors_state.emplace(id, state);
     }
 
-    if (ser_list.size() == 0)
+    PRINT_INFO_G("[CanPort%d] init", can_port_id);
+    if (!device.empty())
     {
-        ser_list = get_ser_list();
-        if (ser_list.size() < 1)
+        ser_init(device);
+    }
+    else
+    {
+        // Keep the legacy index-based constructors for the bench examples.
+        static const auto ser_list = get_ser_list();
+        if (_can_port_id > ser_list.size())
         {
-            PRINT_ERROR("no comm board serial ports found (VID:PID=CAF1:FFFF)");
+            PRINT_ERROR("[CanPort%d] not enough serial ports: found %zu, need %d", _can_port_id, ser_list.size(), _can_port_id);
             exit(1);
         }
+        ser_init(ser_list[can_port_id - 1]);
     }
-
-    if (_can_port_id > ser_list.size())
-    {
-        PRINT_ERROR("[CanPort%d] not enough serial ports: found %zu, need %d", _can_port_id, ser_list.size(), _can_port_id);
-        exit(1);
-    }
-    PRINT_INFO_G("[CanPort%d] init", can_port_id);
-    // 通道号从 1 开始，映射到扫描结果中的第 can_port_id 个通信板串口。
-    ser_init(ser_list[can_port_id - 1]);
     // 查询版本和初始化应答由串口接收线程写回。
     update_comm_version();
-    if (comm_version.data32 < VER_COMBINE(6, 0, 0))
+    const auto version = get_comm_version();
+    if (version.data32 < VER_COMBINE(6, 0, 0))
     {
-        PRINT_ERROR("[CanPort%d] comm board version too low: v%d.%d.%d, require >= v6.0.0", can_port_id, comm_version.major, comm_version.minor, comm_version.patch);
+        PRINT_ERROR("[CanPort%d] comm board version too low: v%d.%d.%d, require >= v6.0.0", can_port_id, version.major, version.minor, version.patch);
         exit(1);
     }
 
@@ -250,6 +251,7 @@ void CanPort::update_comm_version()
     {
         send();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
         if (comm_version.data32 >= VER_COMBINE(3, 0, 0))
         {
             PRINT_INFO_G("[CanPort%d] comm board version: v%d.%d.%d", can_port_id, comm_version.major, comm_version.minor, comm_version.patch);
@@ -268,11 +270,15 @@ void CanPort::comm_init()
 
     prot_tdata.head.s.len = 0;
 
-    comm_init_flag = 0;
+    {
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
+        comm_init_flag = 0;
+    }
     for (int i = 0; i < 5; i++)
     {
         send();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
         if (comm_init_flag != 0)
         {
             PRINT_INFO_G("[CanPort%d] comm init ok", can_port_id);
@@ -291,11 +297,15 @@ void CanPort::set_cache_num(uint8_t num)
 
     prot_tdata.data.raw[0] = num;
 
-    set_cache_num_flag = 0;
+    {
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
+        set_cache_num_flag = 0;
+    }
     for (int i = 0; i < 5; i++)
     {
         send();
         std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
         if (set_cache_num_flag != 0)
         {
             PRINT_INFO_G("[CanPort%d] set cache num ok: %d", can_port_id, num);
@@ -484,7 +494,7 @@ void CanPort::stop(uint8_t id)
 void CanPort::stop()
 {
     motor_tdata_clean(MODE_STOP);
-    for (auto it : map_motors_state)
+    for (const auto& it : map_motors_state)
     {
         prot_tdata.data.contr.raw8[it.first - 1] = 1;
     }
@@ -546,7 +556,7 @@ void CanPort::request_zero_pos_reset()
 {
     port_tdata_clean(MODE_MOTOR_POS_RESET, id_max);
 
-    for (auto it : map_motors_state)
+    for (const auto& it : map_motors_state)
     {
         prot_tdata.data.raw[it.first - 1] = 1;
     }
@@ -563,9 +573,12 @@ uint8_t CanPort::motor_zero_pos_reset()
     std::this_thread::sleep_for(std::chrono::milliseconds(500));
 
     std::vector<uint8_t> failed_id_list;
-    for (auto it : map_motors_state)
     {
-        it.second.flag = 0;
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
+        for (auto& it : map_motors_state)
+        {
+            it.second.flag = 0;
+        }
     }
 
     // 以各电机的应答标志判断是否需要重试。
@@ -574,8 +587,9 @@ uint8_t CanPort::motor_zero_pos_reset()
         request_zero_pos_reset();
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
 
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
         failed_id_list.clear();
-        for (auto it : map_motors_state)
+        for (const auto& it : map_motors_state)
         {
             if (it.second.flag == 0)
             {
@@ -609,6 +623,7 @@ void CanPort::check_motor_version()
         request_motor_version();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
         failed_id_list.clear();
         for (auto it : map_motors_state)
         {
@@ -643,6 +658,7 @@ void CanPort::check_motor_model()
         request_motor_model();
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
 
+        const std::lock_guard<std::mutex> lock(feedback_mutex);
         failed_id_list.clear();
         for (auto it : map_motors_state)
         {
@@ -664,6 +680,7 @@ void CanPort::check_motor_model()
         }
     }
 
+    const std::lock_guard<std::mutex> lock(feedback_mutex);
     PRINT_ERROR("[CanPort%d] motor fw version/model check err, %zu motor(s) failed:", can_port_id, failed_id_list.size());
     for (auto id : failed_id_list)
     {
@@ -688,9 +705,29 @@ motor_state_t *CanPort::get_motor_state(uint8_t id)
 }
 
 
+bool CanPort::get_motor_state(uint8_t id, motor_state_t& state)
+{
+    const std::lock_guard<std::mutex> lock(feedback_mutex);
+    const auto it = map_motors_state.find(id);
+    if (it == map_motors_state.end())
+    {
+        return false;
+    }
+    state = it->second;
+    return true;
+}
+
+
 fdcan_state_s *CanPort::get_can_port_state()
 {
     return &can_port_state;
+}
+
+
+fdcan_state_s CanPort::copy_can_port_state()
+{
+    const std::lock_guard<std::mutex> lock(feedback_mutex);
+    return can_port_state;
 }
 
 
@@ -702,11 +739,17 @@ version_s CanPort::get_sdk_version(void)
 
 version_s CanPort::get_comm_version(void)
 {
+    const std::lock_guard<std::mutex> lock(feedback_mutex);
     return comm_version;
 }
 
 
 void CanPort::send()
+{
+    (void)send_checked();
+}
+
+bool CanPort::send_checked()
 {
     // 帧头的命令与长度字段和载荷分别计算 CRC。
     prot_tdata.head.s.crc_head = crc8_ccitt(&(prot_tdata.head.raw[1]), 3);
@@ -743,7 +786,8 @@ void CanPort::send()
     {
         if(ser_dev.isOpen())
         {
-            ser_dev.write((const uint8_t *)&prot_tdata.head.s.head, prot_tdata.head.s.len + sizeof(prot_head_s));
+            const auto size = prot_tdata.head.s.len + sizeof(prot_head_s);
+            return ser_dev.write((const uint8_t *)&prot_tdata.head.s.head, size) == size;
         }
     }
     catch(const std::exception& e)
@@ -751,6 +795,7 @@ void CanPort::send()
         PRINT_ERROR("[CanPort%d] serial send err: %s", can_port_id, e.what());
         ser_dev.close();
     }
+    return false;
 }
 
 
@@ -759,7 +804,7 @@ void CanPort::recv()
     prot_comm2cdc_s prot_rdata = {0};
 
     // 串口接收线程搜索帧首，再按校验通过的帧头所给长度读取载荷。
-    while(ser_dev.isOpen())
+    while (!stop_recv.load() && ser_dev.isOpen())
     {
         prot_rdata.head.s.head = 0;
         prot_rdata.head.s.cmd = 0;
@@ -769,12 +814,15 @@ void CanPort::recv()
             ser_dev.read(&prot_rdata.head.raw[0], 1);
             const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
             // 某电机 200 ms 未更新时，用约定的位置值 999 标记反馈超时。
-            for (auto &it : map_motors_state)
             {
-                if (time - it.second.time >= std::chrono::milliseconds(200))
+                const std::lock_guard<std::mutex> lock(feedback_mutex);
+                for (auto &it : map_motors_state)
                 {
-                    it.second.position = 999.0f;
-                    it.second.time = time;
+                    if (time - it.second.time >= std::chrono::milliseconds(200))
+                    {
+                        it.second.position = 999.0f;
+                        it.second.time = time;
+                    }
                 }
             }
 
@@ -822,16 +870,21 @@ void CanPort::recv()
             #endif
 
             // 通信板应答携带 FDCAN 状态，先保存通道状态，再分派命令应答。
-            can_port_state = prot_rdata.data.s.fdcan_state;
-            if (can_port_state.fault > FDCAN_STATUS_ERROR_WARNING || can_port_state.fault == FDCAN_STATUS_UNKNOWN)
+            const auto port_state = prot_rdata.data.s.fdcan_state;
             {
-                PRINT_ERROR("[CanPort%d] FDCAN fault: %d, rx_err: %d, tx_err: %d", can_port_id, can_port_state.fault, can_port_state.rx_err_num, can_port_state.tx_err_num);
+                const std::lock_guard<std::mutex> lock(feedback_mutex);
+                can_port_state = port_state;
             }
-            else if (can_port_state.fault == FDCAN_STATUS_ERROR_WARNING)
+            if (port_state.fault > FDCAN_STATUS_ERROR_WARNING || port_state.fault == FDCAN_STATUS_UNKNOWN)
             {
-                PRINT_INFO("[CanPort%d] FDCAN warning, fault: %d, rx_err: %d, tx_err: %d", can_port_id, can_port_state.fault, can_port_state.rx_err_num, can_port_state.tx_err_num);
+                PRINT_ERROR("[CanPort%d] FDCAN fault: %d, rx_err: %d, tx_err: %d", can_port_id, port_state.fault, port_state.rx_err_num, port_state.tx_err_num);
+            }
+            else if (port_state.fault == FDCAN_STATUS_ERROR_WARNING)
+            {
+                PRINT_INFO("[CanPort%d] FDCAN warning, fault: %d, rx_err: %d, tx_err: %d", can_port_id, port_state.fault, port_state.rx_err_num, port_state.tx_err_num);
             }
 
+            const std::lock_guard<std::mutex> lock(feedback_mutex);
             switch (prot_rdata.head.s.cmd)
             {
             case MODE_COMM_VERSION:

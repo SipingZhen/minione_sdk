@@ -34,11 +34,6 @@ knee and ankle signs were mapped so that the physical pose is symmetric.
 
 import math
 
-import isaaclab.sim as sim_utils
-from isaaclab.assets.articulation import ArticulationCfg
-from NoetixBumi.actuators import DelayedImplicitActuatorCfg
-from NoetixBumi.assets import ASSET_DIR
-
 
 def _rpm_to_rad_per_s(rpm: float) -> float:
     """Convert a motor no-load speed from rpm to rad/s."""
@@ -245,28 +240,12 @@ MINIONE_25DOF_DEFAULT_JOINT_POS = {
 MINIONE_ACTION_SCALE_RATIO = 0.25
 
 
-def _make_minione_cfg(
-    urdf_file: str,
-    usd_dir: str,
-    default_joint_pos: dict[str, float],
-    *,
-    with_head: bool,
-    with_wrist: bool,
-) -> ArticulationCfg:
-    """Build the articulation config shared by the 21- and 25-DoF variants.
+MINIONE_SOFT_POS_LIMIT_FACTOR = 0.9
 
-    Args:
-        urdf_file: URDF file name inside ``assets/robots/Minione/urdf``.
-        usd_dir: Cache directory used by the URDF importer.
-        default_joint_pos: Default joint positions of the active joints.
-        with_head: Whether the model actuates ``head_yaw_joint``/``head_pitch_joint``.
-        with_wrist: Whether the model actuates both ``*_wrist_roll_joint``.
 
-    Returns:
-        The articulation configuration.
-    """
-    actuators: dict[str, DelayedImplicitActuatorCfg] = {
-        "legs": DelayedImplicitActuatorCfg(
+def _actuator_parameters(*, with_head: bool, with_wrist: bool) -> dict:
+    actuators = {
+        "legs": dict(
             joint_names_expr=[
                 ".*_leg_yaw_joint",
                 ".*_leg_roll_joint",
@@ -301,11 +280,11 @@ def _make_minione_cfg(
             min_delay=0,
             max_delay=4,
         ),
-        "feet": DelayedImplicitActuatorCfg(
+        "feet": dict(
             joint_names_expr=[".*_ankle_pitch_joint", ".*_ankle_roll_joint"],
             effort_limit_sim={
-                ".*_ankle_pitch_joint": MINIONE_ANKLE_EFFORT * 1.5,  # 36.0 Nm
-                ".*_ankle_roll_joint": MINIONE_ANKLE_EFFORT * 1.5,  # 36.0 Nm
+                ".*_ankle_pitch_joint": MINIONE_ANKLE_EFFORT * 1.5,  # 54.0 Nm
+                ".*_ankle_roll_joint": MINIONE_ANKLE_EFFORT * 1.5,  # 54.0 Nm
             },
             velocity_limit_sim={
                 ".*_ankle_pitch_joint": MINIONE_ANKLE_VEL,  # 6.2832 rad/s
@@ -323,7 +302,7 @@ def _make_minione_cfg(
             min_delay=0,
             max_delay=4,
         ),
-        "waist": DelayedImplicitActuatorCfg(
+        "waist": dict(
             joint_names_expr=["waist_yaw_joint"],
             effort_limit_sim=MINIONE_WAIST_EFFORT,  # 36.0 Nm
             velocity_limit_sim=MINIONE_WAIST_VEL,  # 6.2832 rad/s
@@ -333,7 +312,7 @@ def _make_minione_cfg(
             min_delay=0,
             max_delay=4,
         ),
-        "arms": DelayedImplicitActuatorCfg(
+        "arms": dict(
             joint_names_expr=[
                 ".*_arm_pitch_joint",
                 ".*_arm_roll_joint",
@@ -352,7 +331,7 @@ def _make_minione_cfg(
     # These groups only exist in the 25-DoF model; the 21-DoF URDF keeps the
     # corresponding joints ``fixed``, so they must not be actuated there.
     if with_head:
-        actuators["head"] = DelayedImplicitActuatorCfg(
+        actuators["head"] = dict(
             joint_names_expr=["head_yaw_joint", "head_pitch_joint"],
             effort_limit_sim=MINIONE_HEAD_EFFORT,  # 1.8 Nm
             velocity_limit_sim=MINIONE_HEAD_VEL,  # 30.3687 rad/s
@@ -363,7 +342,7 @@ def _make_minione_cfg(
             max_delay=4,
         )
     if with_wrist:
-        actuators["wrists"] = DelayedImplicitActuatorCfg(
+        actuators["wrists"] = dict(
             joint_names_expr=[".*_wrist_roll_joint"],
             effort_limit_sim=MINIONE_WRIST_EFFORT,  # 10.0 Nm
             velocity_limit_sim=MINIONE_WRIST_VEL,  # 16.7552 rad/s
@@ -373,6 +352,95 @@ def _make_minione_cfg(
             min_delay=0,
             max_delay=4,
         )
+    return actuators
+
+
+def _joint_limits_21dof() -> dict:
+    """Export the active joints' limits and armature without loading Isaac Lab."""
+    from pathlib import Path
+    import re
+    import xml.etree.ElementTree as ET
+
+    groups = _actuator_parameters(with_head=False, with_wrist=False).values()
+    urdf = Path(__file__).with_name("urdf") / "Minione_21dof.urdf"
+    positions = {
+        joint.attrib["name"]: joint.find("limit").attrib
+        for joint in ET.parse(urdf).getroot().findall("joint")
+        if joint.attrib["type"] == "revolute"
+    }
+    if set(positions) != set(MINIONE_21DOF_NAMES):
+        raise ValueError("Minione 21-DoF URDF and articulation joint names differ")
+
+    def per_joint(params, field, joint):
+        value = params[field]
+        if isinstance(value, dict):
+            (value,) = (limit for pattern, limit in value.items() if re.fullmatch(pattern, joint))
+        return value
+
+    limits = {}
+    for joint in MINIONE_21DOF_NAMES:
+        (params,) = (
+            group for group in groups
+            if any(re.fullmatch(pattern, joint) for pattern in group["joint_names_expr"])
+        )
+        limits[joint] = {
+            "lower_rad": float(positions[joint]["lower"]),
+            "upper_rad": float(positions[joint]["upper"]),
+            "effort_nm": per_joint(params, "effort_limit_sim", joint),
+            "velocity_rad_s": per_joint(params, "velocity_limit_sim", joint),
+            "armature_kg_m2": params["armature"],
+        }
+    return {"soft_joint_pos_limit_factor": MINIONE_SOFT_POS_LIMIT_FACTOR, "joints": limits}
+
+
+if __name__ == "__main__":
+    import argparse
+    import json
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description="Export Minione simulation parameters")
+    parser.add_argument("--joint-limits", required=True, action="store_true",
+                        help="export the 21-axis simulation limits as JSON")
+    parser.add_argument("--output", type=Path, help="write JSON to this file")
+    args = parser.parse_args()
+    limits = json.dumps(_joint_limits_21dof(), indent=2, allow_nan=False)
+    if args.output is None:
+        print(limits)
+    else:
+        args.output.write_text(limits + "\n", encoding="utf-8")
+    raise SystemExit(0)
+
+
+import isaaclab.sim as sim_utils
+from isaaclab.assets.articulation import ArticulationCfg
+from NoetixBumi.actuators import DelayedImplicitActuatorCfg
+from NoetixBumi.assets import ASSET_DIR
+
+
+def _make_minione_cfg(
+    urdf_file: str,
+    usd_dir: str,
+    default_joint_pos: dict[str, float],
+    *,
+    with_head: bool,
+    with_wrist: bool,
+) -> ArticulationCfg:
+    """Build the articulation config shared by the 21- and 25-DoF variants.
+
+    Args:
+        urdf_file: URDF file name inside ``assets/robots/Minione/urdf``.
+        usd_dir: Cache directory used by the URDF importer.
+        default_joint_pos: Default joint positions of the active joints.
+        with_head: Whether the model actuates ``head_yaw_joint``/``head_pitch_joint``.
+        with_wrist: Whether the model actuates both ``*_wrist_roll_joint``.
+
+    Returns:
+        The articulation configuration.
+    """
+    actuators = {
+        name: DelayedImplicitActuatorCfg(**parameters)
+        for name, parameters in _actuator_parameters(with_head=with_head, with_wrist=with_wrist).items()
+    }
 
     return ArticulationCfg(
         spawn=sim_utils.UrdfFileCfg(
@@ -410,7 +478,7 @@ def _make_minione_cfg(
             joint_pos=default_joint_pos,
             joint_vel={".*": 0.0},
         ),
-        soft_joint_pos_limit_factor=0.9,
+        soft_joint_pos_limit_factor=MINIONE_SOFT_POS_LIMIT_FACTOR,
         actuators=actuators,
     )
 

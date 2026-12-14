@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/MinioneShortcuts">
+    <file>MinioneShortcuts.qml</file>
+  </qresource>
+</RCC>

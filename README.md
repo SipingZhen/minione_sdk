@@ -2,7 +2,7 @@
 
 面向 Minione 21 轴机器人的 C++ 部署仓库。负责五路 CAN 的反馈和力矩控制，提供 Bumi 行走策略的 C++ 接口、Gazebo 仿真、ROS 2、RViz、零位维护和台架示例。
 
-[整机 SDK 使用手册](minione_sdk/README.md)包含完整的配置、接口、部署流程和 [SDK 逐文件说明](minione_sdk/README.md#sdk-目录和文件说明)。本页给出上手顺序和整个仓库的文件索引。
+[**项目全面使用指南**](doc/项目全面使用指南.md)汇总了整个项目的分层架构、单 USB 通信拓扑、各模块位置与用法（含 [Joint Studio 3D 交互标零工具](joint_studio/README.md)）及全仓分模块文档链接。[整机 SDK 使用手册](minione_sdk/README.md)包含完整的配置、接口、部署流程和 [SDK 逐文件说明](minione_sdk/README.md#sdk-目录和文件说明)。本页给出上手顺序和整个仓库的文件索引。
 
 ## 部署入口
 
@@ -185,6 +185,7 @@ Gazebo 独立构建，仿真和实机共用策略观测、推理调度和 PD。�
 | [doc/Jetson-Orin-ARM64环境配置.md](doc/Jetson-Orin-ARM64环境配置.md) | 从 JetPack 系统检查到 ROS 2、ONNX Runtime、实机编译、离线验收和串口联测 |
 | [doc/使用文档.md](doc/使用文档.md) | 底层 SDK 环境、参数格式、控制量纲、反馈、零位与故障排查 |
 | [doc/Minione三阶段控制与回放.md](doc/Minione三阶段控制与回放.md) | 关节与电机分层、状态切换、记录与复算、虚拟设备测试 |
+| [doc/Minione并联脚踝解算与调试.md](doc/Minione并联脚踝解算与调试.md) | 踝部几何、左右电机槽位、正逆解、力矩映射和只读排查 |
 | [doc/电机SDK函数接口.md](doc/电机SDK函数接口.md) | `CanPort`、`Motor` 和原版 `Robot` 的函数接口表 |
 | [doc/注意事项.md](doc/注意事项.md) | 通信板固件要求、底层对象退出和停机说明 |
 

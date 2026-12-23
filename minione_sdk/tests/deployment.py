@@ -45,6 +45,8 @@ class Boards:
         self.buffers = {}
         self.positions = {}
         self.velocities = {}
+        self.torques = {}
+        self.missing = None
         self.commands = set()
         self.stops = set()
         self.done = threading.Event()
@@ -73,7 +75,8 @@ class Boards:
         elif mode != 20:
             raise ValueError(f"unexpected board command {mode}")
         samples = [struct.pack("<BBBhhh", m, 0, 0, round(self.positions.get((bus, m), 0)
-                              * 10000 / math.tau), self.velocities.get((bus, m), 0), 123) for m in ids]
+                              * 10000 / math.tau), self.velocities.get((bus, m), 0), 123) for m in ids
+                   if (bus, m) != self.missing]
         return packet(20, b"\x0b" + b"".join(samples))
 
     def run(self):
@@ -86,6 +89,8 @@ class Boards:
                     if len(buf) < size + 6:
                         break
                     assert lead == 0xf7 and hcrc == crc(buf[1:4]) and bcrc == crc(buf[6:6+size])
+                    if mode == 0x82:
+                        self.torques[key.data] = struct.unpack_from(f"<{BUSES[key.data]}h", buf, 8)
                     if mode == 0x85:
                         # The two control header bytes precede one stop bit per motor slot.
                         assert buf[8:6+size] == bytes([1]) * BUSES[key.data], "incomplete STOP frame"
@@ -232,6 +237,9 @@ def test(folder):
         hardware.stops.clear()
         imu.orientation.z, imu.orientation.w = 0., 1.
         imu.angular_velocity.x = imu.angular_velocity.y = imu.angular_velocity.z = 0.
+        # Do not rearm between resetting the timer and its first fresh IMU sample.
+        send_imu()
+        wait(lambda: all(abs(q) < 1e-5 for q in observed["/joint_states"].position))
         request("confirm_zero")
         state("INIT ready")
         request("stand")
@@ -254,7 +262,14 @@ def test(folder):
         hardware.commands.clear()
         hardware.positions.clear()
         hardware.velocities.clear()
-        # Independent direct-effort process on the same five pseudo-terminals.
+        # Exercise the built-in parallel transmissions on the external effort path.
+        geometry = dict(crank_mm=32, half_width_mm=43.15, upper_height_mm=141,
+                        lower_height_mm=78.5, max_actuator_effort_nm=[3, 3])
+        config.update(ankle_mode="parallel", parallel_ankle={
+            "left": dict(geometry, upper_slot="roll"), "right": dict(geometry, upper_slot="pitch")})
+        path.write_text(yaml.safe_dump(config, sort_keys=False))
+        hardware.missing = (2, 6)
+        observed.clear()
         child = subprocess.Popen([program, "--ros-args", "-p", f"config:={path}",
                                   "-p", "allow_effort:=true"], env=dict(env, MINIONE_RECORD_DIR=""))
         effort = node.create_publisher(JointState, "/minione/effort_command", 1)
@@ -264,13 +279,29 @@ def test(folder):
             reply = enable.call_async(SetBool.Request(data=value))
             wait(reply.done)
             return reply.result().success
+        wait(lambda: len(observed.get("/joint_states", JointState()).name) == 19 and
+             len(observed.get("motor_states", JointState()).name) == 20)
+        assert not any(name.startswith("r_ankle") for name in observed["/joint_states"].name)
+        assert not authorize(True)
+        hardware.missing = None
+        wait(lambda: len(observed["/joint_states"].name) == 21)
+        msg = observed["/joint_states"]
+        for side, sign in [("l", -1), ("r", 1)]:
+            assert abs(msg.effort[msg.name.index(side + "_ankle_pitch_joint")] - sign*2.46) < 1e-5
+            assert abs(msg.effort[msg.name.index(side + "_ankle_roll_joint")]) < 1e-5
         wait(lambda: authorize(True))
         command = JointState()
         command.name = list(joints)
         command.effort = [0.1] * len(joints)
+        for side in ("l", "r"):
+            command.effort[command.name.index(side + "_ankle_pitch_joint")] = 1.0
+            command.effort[command.name.index(side + "_ankle_roll_joint")] = 43.15 / 32
         command.header.stamp = node.get_clock().now().to_msg()
         effort.publish(command)
         wait(lambda: hardware.commands == set(BUSES))
+        # Right upper is ID 5, left upper is ID 6. Torque units are 0.01 Nm.
+        assert hardware.torques[2][-2:] == (100, 0), hardware.torques
+        assert hardware.torques[7][-2:] == (0, -100), hardware.torques
         wait(lambda: hardware.stops == set(BUSES))
         hardware.commands.clear()
         effort.publish(command)

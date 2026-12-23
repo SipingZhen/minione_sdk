@@ -1,0 +1,56 @@
+Panels:
+  - Class: rviz_common/Displays
+    Name: Displays
+  - Class: rviz_common/Views
+    Name: Views
+Visualization Manager:
+  Class: ""
+  Displays:
+    - Class: rviz_default_plugins/Grid
+      Name: Grid
+      Enabled: true
+      Cell Size: 0.2
+      Plane Cell Count: 20
+    - Class: rviz_default_plugins/RobotModel
+      Name: Minione
+      Enabled: true
+      Description Source: Topic
+      Description Topic:
+        Value: /robot_description
+        Durability Policy: Transient Local
+        Reliability Policy: Reliable
+      Visual Enabled: true
+      Collision Enabled: false
+    - Class: rviz_default_plugins/InteractiveMarkers
+      Name: JointDragHandles
+      Enabled: true
+      Update Topic:
+        Value: /joint_studio_markers/update
+        Depth: 5
+        Durability Policy: Volatile
+        History Policy: Keep Last
+        Reliability Policy: Reliable
+      Show Axes: false
+      Show Descriptions: false
+      Show Visual Aids: true
+  Enabled: true
+  Global Options:
+    Fixed Frame: base_link
+    Background Color: 34; 36; 40
+    Frame Rate: 30
+  Tools:
+    - Class: rviz_default_plugins/Interact
+      Hide Inactive Objects: false
+    - Class: rviz_default_plugins/MoveCamera
+    - Class: rviz_default_plugins/Select
+  Views:
+    Current:
+      Class: rviz_default_plugins/Orbit
+      Target Frame: base_link
+      Distance: 2.2
+      Focal Point: {X: 0, Y: 0, Z: -0.25}
+      Pitch: 0.28
+      Yaw: 0.72
+Window Geometry:
+  Width: 1180
+  Height: 760

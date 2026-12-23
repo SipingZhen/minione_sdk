@@ -188,13 +188,39 @@ ros2 topic hz /minione/rl_observation
 
 ## 脚踝解算接入点
 
-策略接收脚踝 pitch 和 roll 的关节反馈并输出这两轴的目标，Gazebo 直接提供这组关节量。若实机使用两台耦合电机驱动脚踝，硬件传动层负责执行器与关节坐标之间的双向转换。当前公开接口为 [AnkleTransmission](../include/minione_sdk/ankle_transmission.hpp)。按左、右脚各实现一份解算器，并传入 `Robot(config_path, AnkleTransmissions{left, right})`。配对按 URDF 的踝 pitch 和 roll 关节名定位，与 YAML 条目顺序解耦。
+[parallel_ankle.cpp](../src/parallel_ankle.cpp) 集中实现双曲柄、双连杆踝的正解、逆解和力矩换算。`Robot(config_path)` 在 `ankle_mode: parallel` 时自动创建左右解算器，按 URDF 关节名匹配，不依赖 YAML 顺序。其他机构仍可通过 `Robot(config_path, AnkleTransmissions{left, right})` 注入 [自定义实现](../include/minione_sdk/ankle_transmission.hpp)。Gazebo 和 MuJoCo 直接读取关节量。
 
-1. `joint_state(actuator_state)` 接收同一脚踝两轴的归一化执行器数据。电机方向、零偏和比例已经应用。实现用实际机构几何将位置、速度和力矩转换到关节空间，并返回有效性。需要时还可提供关节加速度。
-2. 共用 PD 在关节空间计算并按 `max_effort_nm` 限幅。
-3. `actuator_efforts(actuator_state, joint_efforts)` 根据同一对执行器反馈把关节力矩映射回执行器侧。实现应检查奇异位形和实际执行器力矩上限。驱动随后应用电机坐标换算，发送前检查整组力矩的协议范围。
+### 模型与标定
 
-无有效双轴反馈或解算失败时，这一脚踝的反馈作废。扭矩回映射任一轴失败时，整组命令被清除。并联解算参数和实机调试由实际机构提供，ROS 2 进程的创建位置位于 [ros_node.cpp](../src/ros_node.cpp)。接入并联机构时，在这里构造并传入两侧已标定的解算器。
+[硬件 YAML](../config/minione.yaml) 保留了注释模板。**模板仅供离线调试。** 曲柄长 32 mm、上轴高度 141 mm、下轴高度 78.5 mm 来自小腿和足部 STL 的孔位估算。球心横向半距 43.15 mm 是按安装面与接头宽度推算的假设值。模型无法确认实际球心、杆长、电机 ID、编码器方向及零位，需用装配图或实测数据复核。
+
+以踝两轴交点为原点，X 向前，Y 向左，Z 向上。零位曲柄朝后，连杆竖直。每条杆上端为 `B = (-a cos m, b, h + a sin m)`，下端为 `C = Ry(s pitch) Rx(-roll) (-a, b, 0)`。按 Minione URDF，左脚 s = −1，右脚 s = +1。若实物存在轴线偏移、杆长与轴高不同或曲柄初始倾角，应修改源码中的几何约束。
+
+| 左右脚各自填写的字段 | 含义 |
+| --- | --- |
+| `crank_mm` | 曲柄长 a，同时为零位足端球心向后的距离 |
+| `half_width_mm` | 横距绝对值 `abs(b)`。左上杆在 +Y，右上杆在 −Y，下杆各在另一侧 |
+| `upper_height_mm`、`lower_height_mm` | 上下电机轴到踝中心的高度 h，模型假设各自等于杆长 |
+| `upper_slot` | 上电机对应 `pitch` 还是 `roll` 这一行的 CAN/ID。另一行对应下电机 |
+| `max_actuator_effort_nm` | 按 pitch、roll 槽顺序填写归一化执行器力矩上限。若已知原始电机侧上限，乘该槽的 `ratio`。关节侧仍使用 `max_effort_nm` |
+
+电机归一化角 `m = direction × (raw − zero_rad) / ratio`，正向绕 +Y。关节为零时两曲柄角均应为零。纯 pitch 时两角都等于 `s × pitch`。核对纯 roll 时还需区分上下电机。每只脚只要任一踝关节允许非零力矩，就要同时设置两个正的执行器限值。
+
+### 离线调试
+
+从仓库根目录运行以下命令，无需连接 CAN。单元测试使用固定的示例几何，涵盖左右脚、上下电机互换、可达姿态往返、速度和加速度差分、力矩与功率、故障及限值。
+
+```bash
+./build.sh core
+cmake --build build --target minione_ankle_test
+./build/minione-deploy/minione_ankle_test
+```
+
+在硬件 YAML 副本中取消 `parallel_ankle` 模板的注释并设置 `ankle_mode: parallel`。可用 `./build/minione-deploy/minione_state --check-config 文件路径` 或 ROS 部署的 `./run.sh --check --config 文件路径` 检查配置。保留零力矩上限可做只读调试。检查通过仅表示配置可加载。
+
+- `actuator_positions(pitch, roll)` 给出与零位连续的逆解，供离线对照。超出 URDF 范围或几何不可达时抛出异常。
+- `joint_state()` 用两条 `|B-C|² = h²` 约束迭代求解。令 `J = ∂m/∂q`，则 `dq = J⁻¹ dm`，反馈力矩 `τq = Jᵀ τm`。两轴加速度都有效时才计算关节加速度。一轴丢失、故障、奇异、分支错误或不收敛时整对反馈失效。
+- `actuator_efforts()` 在关节 PD 和限幅后求解 `Jᵀ τm = τq`。解算失败或超出执行器限值时，驱动清除整组命令。
 
 ## 文件说明
 

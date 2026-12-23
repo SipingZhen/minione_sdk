@@ -81,7 +81,7 @@ target_link_libraries(your_app PRIVATE minione_robot)
 | `pd_period_ms` | 2 ms | 真机有有效命令时读取反馈、重算 PD 和发送力矩的周期，默认配置为 500 Hz。旧配置缺此项时沿用其 `period_ms` |
 | `feedback_timeout_ms` | 150 ms | 单轴反馈的新鲜度上限，超过后标记不可用 |
 | `command_timeout_ms` | 200 ms | 已提交命令的有效时长，部署程序需要持续刷新 |
-| `ankle_mode` | `unconfigured` | 确认独立驱动后可设为 `direct`。并联机构设置为 `parallel` 时需要配对解算器 |
+| `ankle_mode` | `unconfigured` | 确认独立驱动后可设为 `direct`。使用内置双连杆解算时设置为 `parallel` 并填写 [左右踝参数](deploy/README.md#脚踝解算接入点) |
 | `joints.<name>.can` / `id` | 每轴必填 | SDK 通道和通道内电机 ID。每个地址只分配给一个关节 |
 | `direction` | `+1` | 电机侧坐标到关节侧坐标的正方向，取 `+1` 或 `-1` |
 | `zero_rad` | `0` rad | 与关节零角度对应的电机侧原始位置 |
@@ -338,6 +338,7 @@ ros2 launch minione_sdk view_minione.launch.py hardware:=true allow_effort:=fals
 | [include/minione_sdk/stages.hpp](include/minione_sdk/stages.hpp) | 声明三阶段状态、事件与姿态过渡接口 |
 | [include/minione_sdk/recorder.hpp](include/minione_sdk/recorder.hpp) | 定义控制帧标签、推理和力矩记录入口 |
 | [include/minione_sdk/ankle_transmission.hpp](include/minione_sdk/ankle_transmission.hpp) | 声明成对的踝反馈与力矩回映射接口 |
+| [src/parallel_ankle.cpp](src/parallel_ankle.cpp) | 双连杆踝正逆解、雅可比和双向力矩换算 |
 | [include/minione_sdk/simulation_limits.hpp](include/minione_sdk/simulation_limits.hpp) | 声明两套仿真共用的 21 轴位置、速度与力矩限值 |
 | [src/](src/) | SDK 库、ROS 2 节点和命令行工具的实现 |
 | [src/config.cpp](src/config.cpp) | 读取和校验整机 YAML，按配置顺序保存关节并实现名称查询 |

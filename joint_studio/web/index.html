@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Minione Joint Studio · 3D URDF 交互控制</title>
+<script type="importmap">
+{
+  "imports": {
+    "three": "/vendor/three.module.min.js",
+    "three/examples/jsm/loaders/STLLoader.js": "/vendor/loaders/STLLoader.js",
+    "three/examples/jsm/loaders/ColladaLoader.js": "/vendor/loaders/ColladaLoader.js",
+    "three/examples/jsm/controls/OrbitControls.js": "/vendor/controls/OrbitControls.js"
+  }
+}
+</script>
+<style>
+  :root {
+    --bg: #0f131a;
+    --panel: #171c26;
+    --panel2: #1d2431;
+    --border: #2a3446;
+    --text: #e8eef7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --accent-strong: #0284c7;
+    --green: #22c55e;
+    --red: #ef4444;
+    --amber: #f59e0b;
+  }
+  * { box-sizing: border-box; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); }
+
+  .app {
+    display: grid;
+    grid-template-columns: 1fr 430px;
+    grid-template-rows: 52px 1fr;
+    width: 100vw;
+    height: 100vh;
+  }
+
+  /* Top Header */
+  header {
+    grid-column: 1 / -1;
+    display: flex; align-items: center; gap: 10px;
+    padding: 0 14px;
+    background: var(--panel);
+    border-bottom: 1px solid var(--border);
+    z-index: 20;
+  }
+  .brand { font-weight: 700; font-size: 15px; letter-spacing: 0.3px; display: flex; align-items: center; gap: 8px; }
+  .badge { padding: 3px 9px; border-radius: 5px; font-weight: 700; font-size: 12px; text-transform: uppercase; }
+  .badge.sim { background: #1d4ed8; color: #dbeafe; }
+  .badge.real { background: #b45309; color: #fef3c7; }
+  .status-pill {
+    flex: 1; font-size: 12.5px; color: var(--muted);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    background: #10151e; border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px;
+  }
+  button {
+    border: 1px solid var(--border); background: #252e3f; color: var(--text);
+    padding: 6px 11px; border-radius: 6px; cursor: pointer; font-weight: 600; font-size: 12.5px;
+    transition: background 0.12s, border-color 0.12s, transform 0.06s;
+  }
+  button:hover { background: #303c52; border-color: #425270; }
+  button:active { transform: translateY(1px); }
+  button.primary { background: var(--accent-strong); border-color: var(--accent); color: #fff; }
+  button.primary:hover { background: #0369a1; }
+  button.enable { background: #15803d; border-color: var(--green); color: #fff; }
+  button.enable.active { background: #475569; border-color: #64748b; }
+  button.stop { background: #b91c1c; border-color: var(--red); color: #fff; padding: 6px 16px; font-size: 13px; }
+  button.stop:hover { background: #dc2626; }
+
+  /* 3D Viewport */
+  .viewport {
+    position: relative;
+    width: 100%; height: 100%;
+    overflow: hidden;
+    background: radial-gradient(circle at 50% 35%, #1f293b 0%, #10151f 70%, #0b0e14 100%);
+  }
+  #canvasHost { width: 100%; height: 100%; display: block; cursor: grab; }
+  #canvasHost.hover-joint { cursor: pointer; }
+  #canvasHost.dragging-joint { cursor: grabbing; }
+
+  .hud-top {
+    position: absolute; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; align-items: flex-start;
+    pointer-events: none; gap: 10px;
+  }
+  .hud-card {
+    pointer-events: auto;
+    background: rgba(20, 26, 36, 0.84);
+    backdrop-filter: blur(8px);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    border-radius: 8px;
+    padding: 7px 11px;
+    font-size: 12px;
+    display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+  }
+  .hud-card button { padding: 4px 8px; font-size: 11.5px; }
+  .hud-card button.on { background: rgba(56, 189, 248, 0.22); border-color: var(--accent); color: #e0f2fe; }
+
+  .hover-hud {
+    position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%);
+    background: rgba(15, 23, 42, 0.9);
+    backdrop-filter: blur(8px);
+    border: 1px solid var(--accent);
+    border-radius: 8px;
+    padding: 7px 14px;
+    font-size: 12.5px; font-family: monospace;
+    color: #e0f2fe;
+    pointer-events: none;
+    opacity: 0; transition: opacity 0.14s;
+    white-space: nowrap;
+  }
+  .hover-hud.visible { opacity: 1; }
+
+  .hint-corner {
+    position: absolute; bottom: 14px; left: 14px;
+    background: rgba(15, 20, 30, 0.72);
+    border: 1px solid var(--border);
+    border-radius: 7px; padding: 6px 10px;
+    font-size: 11.5px; color: var(--muted);
+    pointer-events: none; line-height: 1.5;
+  }
+  .loading-overlay {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: rgba(11, 14, 20, 0.86);
+    z-index: 15; font-size: 13.5px; color: #cbd5e1;
+  }
+  .loading-bar { width: 240px; height: 6px; background: #1e293b; border-radius: 4px; overflow: hidden; }
+  .loading-fill { width: 0%; height: 100%; background: var(--accent); transition: width 0.15s; }
+
+  /* Right Sidebar */
+  .sidebar {
+    display: flex; flex-direction: column;
+    height: 100%; overflow: hidden;
+    background: var(--panel);
+    border-left: 1px solid var(--border);
+  }
+  .params-box {
+    padding: 10px 12px;
+    background: var(--panel2);
+    border-bottom: 1px solid var(--border);
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px 10px;
+    font-size: 12px;
+  }
+  .params-box label { display: flex; justify-content: space-between; align-items: center; color: var(--muted); gap: 6px; }
+  .params-box input {
+    width: 72px; background: #10151e; color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px; padding: 3px 6px; font-family: monospace; font-size: 12px;
+  }
+  .params-actions { grid-column: 1 / -1; display: flex; gap: 6px; justify-content: flex-end; margin-top: 2px; }
+
+  .joints-scroll {
+    flex: 1; overflow-y: auto; padding: 8px 10px;
+  }
+  .group-card {
+    background: #131821; border: 1px solid var(--border); border-radius: 8px;
+    margin-bottom: 8px; overflow: hidden;
+  }
+  .group-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 7px 10px; background: #1a212e; cursor: pointer;
+    font-size: 12.5px; font-weight: 700; color: #cbd5e1; user-select: none;
+  }
+  .group-body { padding: 4px 8px 6px; }
+  .group-card.collapsed .group-body { display: none; }
+
+  .joint-row {
+    display: grid; grid-template-columns: 126px 1fr 68px;
+    grid-template-rows: auto auto;
+    align-items: center; gap: 2px 6px;
+    padding: 5px 4px; border-bottom: 1px dashed #232b3a;
+    border-radius: 5px;
+    transition: background 0.12s;
+  }
+  .joint-row:last-child { border-bottom: none; }
+  .joint-row.highlighted { background: rgba(56, 189, 248, 0.16); outline: 1px solid rgba(56, 189, 248, 0.5); }
+  .jname { font-family: monospace; font-size: 11.5px; color: #dbeafe; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .jnum {
+    width: 68px; background: #0f131b; color: var(--text);
+    border: 1px solid var(--border); border-radius: 4px; padding: 2px 5px;
+    font-family: monospace; font-size: 11.5px; text-align: right;
+  }
+  .jmeta {
+    grid-column: 1 / -1;
+    display: flex; justify-content: space-between;
+    font-family: monospace; font-size: 10.5px; color: var(--muted);
+  }
+  input[type=range] { width: 100%; accent-color: var(--accent); margin: 0; height: 14px; }
+
+  .batch-box {
+    border-top: 1px solid var(--border);
+    padding: 8px 10px;
+    background: var(--panel2);
+  }
+  .batch-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; font-size: 12px; color: #cbd5e1; }
+  .batch-box textarea {
+    width: 100%; height: 64px; resize: vertical;
+    background: #0f131b; color: var(--text);
+    border: 1px solid var(--border); border-radius: 5px;
+    padding: 6px; font-family: monospace; font-size: 11.5px;
+  }
+
+  @media (max-width: 960px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 52px 48vh 1fr; }
+    .sidebar { border-left: none; border-top: 1px solid var(--border); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="brand">
+      <span id="modeBadge" class="badge sim">SIM</span>
+      <span>Minione Joint Studio</span>
+    </div>
+    <div id="statusText" class="status-pill">正在连接后端...</div>
+    <button id="unitBtn">单位: rad</button>
+    <button id="syncBtn">同步当前</button>
+    <button id="zeroBtn" title="缓慢线性插值回到机器人关节 0 位 (q_joint = 0，即各电机回到 zero_rad)">回到机器人 0 位</button>
+    <button id="calibAllBtn" title="记录当前电机原始角与机器人 0 位的差值 zero_rad 并持久化到 YAML（掉电不丢零）">标定当前为机器人 0 位</button>
+    <button id="enableBtn" class="enable">使能 PD 输出</button>
+    <button id="stopBtn" class="stop">急停 STOP</button>
+  </header>
+
+  <div class="viewport">
+    <div id="canvasHost"></div>
+    <div id="loadingOverlay" class="loading-overlay">
+      <div id="loadingText">正在加载 Minione 21 轴 URDF 与 3D 网格...</div>
+      <div class="loading-bar"><div id="loadingFill" class="loading-fill"></div></div>
+    </div>
+
+    <div class="hud-top">
+      <div class="hud-card">
+        <button id="camFront">前视</button>
+        <button id="camSide">侧视</button>
+        <button id="camTop">俯视</button>
+        <button id="camReset">重置视角</button>
+      </div>
+      <div class="hud-card">
+        <button id="toggleDrag" class="on">Link 拖拽: 开</button>
+        <button id="toggleGhost" class="on">目标虚影: 开</button>
+        <button id="toggleAxes">坐标轴: 关</button>
+      </div>
+    </div>
+
+    <div class="hint-corner">
+      <div><strong>直接拖拽机器人 Link</strong>：旋转对应关节（受限速线性插值 PD 平滑驱动）</div>
+      <div>空白处左键旋转视角 · 右键平移 · 滚轮缩放</div>
+    </div>
+
+    <div id="hoverHud" class="hover-hud"></div>
+  </div>
+
+  <aside class="sidebar">
+    <div class="params-box">
+      <label>最大速度 (rad/s) <input id="pMaxVel" type="number" step="0.05" min="0.01" max="1.0" value="0.20" /></label>
+      <label>力矩上限 (N·m) <input id="pMaxEff" type="number" step="0.5" min="0" value="6.67" /></label>
+      <label>Kp <input id="pKp" type="number" step="1" min="0" value="10" /></label>
+      <label>Kd <input id="pKd" type="number" step="0.1" min="0" value="0.8" /></label>
+      <div class="params-actions">
+        <button id="applyParamsBtn" class="primary">应用 PD / 速度参数</button>
+      </div>
+    </div>
+
+    <div id="groups" class="joints-scroll"></div>
+
+    <div class="batch-box">
+      <div class="batch-head">
+        <span>批量写入（JSON 字典或 21 维数组，<span id="batchUnit">rad</span>）</span>
+        <div style="display:flex; gap:6px;">
+          <button id="exportActualBtn" style="padding:3px 7px;font-size:11px;">导出实测</button>
+          <button id="exportGoalBtn" style="padding:3px 7px;font-size:11px;">导出目标</button>
+          <button id="applyBatchBtn" class="primary" style="padding:3px 9px;font-size:11px;">执行</button>
+        </div>
+      </div>
+      <textarea id="batchBox" placeholder='{"waist_yaw_joint": 0.15, "l_arm_pitch_joint": -0.3}'></textarea>
+    </div>
+  </aside>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import URDFLoader from '/vendor/urdf/URDFLoader.js';
+import { PointerURDFDragControls } from '/vendor/urdf/URDFDragControls.js';
+
+const GROUP_TITLES = {
+  waist: '腰部 · CAN 1',
+  right_leg: '右腿 · CAN 2',
+  left_leg: '左腿 · CAN 7',
+  left_arm: '左臂 · CAN 4',
+  right_arm: '右臂 · CAN 5',
+  other: '其他',
+};
+
+let useDeg = false;
+let lastState = null;
+let uiBuilt = false;
+let editingName = null;
+let dragEnabled = true;
+let showGhost = true;
+let draggingJoint = null;
+let hoveredJoint = null;
+let lastDragPostMs = 0;
+
+const toDisp = v => useDeg ? (v * 180 / Math.PI) : v;
+const fromDisp = v => useDeg ? (v * Math.PI / 180) : v;
+
+async function post(url, body = {}) {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json();
+  if (data.ok === false && (data.error || data.message)) {
+    document.getElementById('statusText').textContent = data.error || data.message;
+  }
+  return data;
+}
+
+// ============================================================
+// Three.js 3D URDF Viewer + Direct Link Dragging
+// ============================================================
+const host = document.getElementById('canvasHost');
+const scene = new THREE.Scene();
+
+const camera = new THREE.PerspectiveCamera(42, host.clientWidth / host.clientHeight, 0.05, 50);
+camera.position.set(1.35, 0.95, 1.55);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(host.clientWidth, host.clientHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
+host.appendChild(renderer.domElement);
+
+const orbit = new OrbitControls(camera, renderer.domElement);
+orbit.enableDamping = true;
+orbit.dampingFactor = 0.08;
+orbit.target.set(0, 0.48, 0);
+orbit.minDistance = 0.4;
+orbit.maxDistance = 6.0;
+
+// Studio lighting
+scene.add(new THREE.HemisphereLight(0xdbeafe, 0x1e293b, 0.95));
+const keyLight = new THREE.DirectionalLight(0xffffff, 1.25);
+keyLight.position.set(2.5, 4.0, 2.5);
+keyLight.castShadow = true;
+keyLight.shadow.mapSize.set(1024, 1024);
+scene.add(keyLight);
+const rimLight = new THREE.DirectionalLight(0x38bdf8, 0.55);
+rimLight.position.set(-2.5, 2.0, -2.5);
+scene.add(rimLight);
+
+// Ground grid & optional axes
+const grid = new THREE.GridHelper(4.0, 20, 0x38bdf8, 0x243044);
+grid.position.y = 0;
+scene.add(grid);
+const axesHelper = new THREE.AxesHelper(0.45);
+axesHelper.visible = false;
+scene.add(axesHelper);
+
+// Robot containers (actual solid robot + translucent cyan target ghost)
+const robotGroup = new THREE.Group();
+scene.add(robotGroup);
+const ghostGroup = new THREE.Group();
+scene.add(ghostGroup);
+
+let robot = null;
+let ghostRobot = null;
+let dragControls = null;
+
+const highlightMat = new THREE.MeshStandardMaterial({
+  color: 0x38bdf8,
+  emissive: 0x0284c7,
+  emissiveIntensity: 0.45,
+  roughness: 0.35,
+  metalness: 0.25,
+});
+const ghostMat = new THREE.MeshStandardMaterial({
+  color: 0x38bdf8,
+  transparent: true,
+  opacity: 0.24,
+  roughness: 0.4,
+  metalness: 0.1,
+  depthWrite: false,
+});
+const savedMaterials = new WeakMap();
+
+function setJointHighlight(joint, on) {
+  if (!joint) return;
+  joint.traverse(obj => {
+    if (!obj.isMesh) return;
+    if (on) {
+      if (!savedMaterials.has(obj)) savedMaterials.set(obj, obj.material);
+      obj.material = highlightMat;
+    } else if (savedMaterials.has(obj)) {
+      obj.material = savedMaterials.get(obj);
+    }
+  });
+  const row = document.getElementById(`row_${joint.name}`);
+  if (row) row.classList.toggle('highlighted', on);
+}
+
+function updateHoverHud() {
+  const hud = document.getElementById('hoverHud');
+  const active = draggingJoint || hoveredJoint;
+  if (!active || !lastState) {
+    hud.classList.remove('visible');
+    return;
+  }
+  const jInfo = lastState.joints.find(j => j.name === active.name);
+  const unit = useDeg ? 'deg' : 'rad';
+  const goalVal = draggingJoint ? toDisp(active.angle).toFixed(3) : (jInfo ? toDisp(jInfo.q_goal).toFixed(3) : '0');
+  const actVal = jInfo ? toDisp(jInfo.q_actual).toFixed(3) : '0';
+  const tag = draggingJoint ? '拖拽中' : '悬停可拖拽';
+  hud.textContent = `[${tag}] ${active.name} | 实测: ${actVal} ${unit} → 目标: ${goalVal} ${unit}`;
+  hud.classList.add('visible');
+}
+
+function styleLoadedRobot(r, isGhost) {
+  r.rotation.x = -Math.PI / 2;
+  r.position.y = 0.62;
+  r.traverse(obj => {
+    if (!obj.isMesh) return;
+    if (isGhost) {
+      obj.material = ghostMat;
+      obj.castShadow = false;
+      obj.receiveShadow = false;
+    } else {
+      const mat = new THREE.MeshStandardMaterial({
+        color: obj.material && obj.material.color ? obj.material.color.clone() : new THREE.Color(0xcbd5e1),
+        roughness: 0.42,
+        metalness: 0.28,
+      });
+      // Give dark/default STL meshes a crisp studio-slate look
+      if (mat.color.r > 0.95 && mat.color.g > 0.95 && mat.color.b > 0.95) {
+        mat.color.setHex(0xd8e1ec);
+      }
+      obj.material = mat;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+    }
+  });
+}
+
+// Load URDF + STL meshes with progress
+const loadingManager = new THREE.LoadingManager();
+loadingManager.onProgress = (_url, loaded, total) => {
+  const pct = total > 0 ? Math.round((loaded / total) * 100) : 50;
+  document.getElementById('loadingFill').style.width = pct + '%';
+  document.getElementById('loadingText').textContent = `正在加载 Minione 3D 网格... (${loaded}/${total})`;
+};
+loadingManager.onLoad = () => {
+  document.getElementById('loadingOverlay').style.display = 'none';
+};
+
+const urdfLoader = new URDFLoader(loadingManager);
+urdfLoader.load('/urdf/Minione_21dof.urdf', loaded => {
+  robot = loaded;
+  styleLoadedRobot(robot, false);
+  robotGroup.add(robot);
+
+  // Clone lightweight ghost sharing the same BufferGeometries
+  ghostRobot = loaded.clone(true);
+  styleLoadedRobot(ghostRobot, true);
+  ghostGroup.add(ghostRobot);
+  ghostGroup.visible = showGhost;
+
+  // Center robot feet cleanly on ground grid
+  robot.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(robot);
+  if (Number.isFinite(box.min.y)) {
+    const dy = -box.min.y;
+    robot.position.y += dy;
+    ghostRobot.position.y += dy;
+    const center = new THREE.Vector3();
+    box.getCenter(center);
+    orbit.target.set(0, Math.max(0.35, center.y + dy), 0);
+  }
+
+  // Direct link dragging on the actual robot (robotsfan-style PointerURDFDragControls)
+  dragControls = new PointerURDFDragControls(robotGroup, camera, renderer.domElement);
+  dragControls.onHover = joint => {
+    if (!dragEnabled) return;
+    hoveredJoint = joint;
+    setJointHighlight(joint, true);
+    host.classList.add('hover-joint');
+    updateHoverHud();
+  };
+  dragControls.onUnhover = joint => {
+    if (hoveredJoint === joint) hoveredJoint = null;
+    if (draggingJoint !== joint) setJointHighlight(joint, false);
+    host.classList.remove('hover-joint');
+    updateHoverHud();
+  };
+  dragControls.onDragStart = joint => {
+    if (!dragEnabled) {
+      dragControls.setGrabbed(false);
+      return;
+    }
+    draggingJoint = joint;
+    orbit.enabled = false;
+    host.classList.add('dragging-joint');
+    setJointHighlight(joint, true);
+    // Start drag from current goal angle for continuity
+    if (lastState) {
+      const info = lastState.joints.find(j => j.name === joint.name);
+      if (info) joint.setJointValue(info.q_goal);
+    }
+    updateHoverHud();
+  };
+  dragControls.onDragEnd = joint => {
+    if (draggingJoint === joint) {
+      post('/api/target', { name: joint.name, value: joint.angle });
+      draggingJoint = null;
+    }
+    orbit.enabled = true;
+    host.classList.remove('dragging-joint');
+    if (hoveredJoint !== joint) setJointHighlight(joint, false);
+    updateHoverHud();
+  };
+  dragControls.updateJoint = (joint, angle) => {
+    if (!dragEnabled) return;
+    joint.setJointValue(angle); // URDFLoader clamps to URDF limits automatically
+    const clamped = joint.angle;
+    if (ghostRobot && ghostRobot.joints[joint.name]) {
+      ghostRobot.setJointValue(joint.name, clamped);
+    }
+    const sl = document.getElementById(`sl_${joint.name}`);
+    const num = document.getElementById(`num_${joint.name}`);
+    if (sl) sl.value = toDisp(clamped).toFixed(3);
+    if (num && editingName !== joint.name) num.value = toDisp(clamped).toFixed(3);
+    updateHoverHud();
+
+    const nowMs = performance.now();
+    if (nowMs - lastDragPostMs > 35) {
+      lastDragPostMs = nowMs;
+      post('/api/target', { name: joint.name, value: clamped });
+    }
+  };
+});
+
+function setCameraView(pos, target) {
+  camera.position.set(...pos);
+  if (target) orbit.target.set(...target);
+  orbit.update();
+}
+
+document.getElementById('camFront').onclick = () => setCameraView([1.85, 0.65, 0.0]);
+document.getElementById('camSide').onclick = () => setCameraView([0.0, 0.65, 1.85]);
+document.getElementById('camTop').onclick = () => setCameraView([0.01, 2.25, 0.01]);
+document.getElementById('camReset').onclick = () => setCameraView([1.35, 0.95, 1.55]);
+
+document.getElementById('toggleDrag').onclick = e => {
+  dragEnabled = !dragEnabled;
+  e.target.classList.toggle('on', dragEnabled);
+  e.target.textContent = dragEnabled ? 'Link 拖拽: 开' : 'Link 拖拽: 关';
+  if (!dragEnabled && hoveredJoint) {
+    setJointHighlight(hoveredJoint, false);
+    hoveredJoint = null;
+    host.classList.remove('hover-joint');
+    updateHoverHud();
+  }
+};
+document.getElementById('toggleGhost').onclick = e => {
+  showGhost = !showGhost;
+  e.target.classList.toggle('on', showGhost);
+  e.target.textContent = showGhost ? '目标虚影: 开' : '目标虚影: 关';
+  ghostGroup.visible = showGhost;
+};
+document.getElementById('toggleAxes').onclick = e => {
+  axesHelper.visible = !axesHelper.visible;
+  e.target.classList.toggle('on', axesHelper.visible);
+  e.target.textContent = axesHelper.visible ? '坐标轴: 开' : '坐标轴: 关';
+};
+
+function onResize() {
+  const w = host.clientWidth, h = host.clientHeight;
+  if (w > 0 && h > 0) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+    renderer.setSize(w, h);
+  }
+}
+window.addEventListener('resize', onResize);
+
+function animate() {
+  requestAnimationFrame(animate);
+  orbit.update();
+  renderer.render(scene, camera);
+}
+animate();
+
+// ============================================================
+// Sidebar UI & Backend Sync
+// ============================================================
+document.getElementById('unitBtn').onclick = () => {
+  useDeg = !useDeg;
+  document.getElementById('unitBtn').textContent = useDeg ? '单位: deg' : '单位: rad';
+  document.getElementById('batchUnit').textContent = useDeg ? 'deg' : 'rad';
+  uiBuilt = false;
+  if (lastState) renderState(lastState);
+};
+document.getElementById('syncBtn').onclick = () => post('/api/sync');
+document.getElementById('zeroBtn').onclick = () => post('/api/zero');
+document.getElementById('calibAllBtn').onclick = async () => {
+  if (!lastState) return;
+  if (lastState.mode === 'real' && lastState.enabled) {
+    document.getElementById('statusText').textContent = '请先禁用 PD 输出，再标定机器人 0 位';
+    return;
+  }
+  if (!confirm('确认将当前机器人姿态标定为“机器人关节 0 位”？\n\n这会记录当前电机原始位置与关节 0 位的差值 (zero_rad) 并永久写入 YAML 配置文件（掉电不失零）。')) return;
+  const res = await post('/api/calibrate_zero', { all: true });
+  if (res.message) document.getElementById('statusText').textContent = res.message;
+};
+document.getElementById('stopBtn').onclick = () => post('/api/stop');
+document.getElementById('enableBtn').onclick = () => {
+  if (!lastState) return;
+  post('/api/enable', { enable: !lastState.enabled });
+};
+document.getElementById('applyParamsBtn').onclick = () => {
+  post('/api/params', {
+    max_vel: parseFloat(document.getElementById('pMaxVel').value),
+    kp: parseFloat(document.getElementById('pKp').value),
+    kd: parseFloat(document.getElementById('pKd').value),
+    max_effort: parseFloat(document.getElementById('pMaxEff').value),
+  });
+};
+
+function buildSidebar(state) {
+  const container = document.getElementById('groups');
+  container.innerHTML = '';
+  const byGroup = {};
+  for (const j of state.joints) (byGroup[j.group] = byGroup[j.group] || []).push(j);
+
+  for (const g of ['waist', 'right_leg', 'left_leg', 'left_arm', 'right_arm', 'other']) {
+    if (!byGroup[g]) continue;
+    const card = document.createElement('div');
+    card.className = 'group-card';
+    const head = document.createElement('div');
+    head.className = 'group-head';
+    head.innerHTML = `<span>${GROUP_TITLES[g] || g}</span><span style="color:var(--muted);font-weight:400;">${byGroup[g].length} 轴 ▾</span>`;
+    head.onclick = () => card.classList.toggle('collapsed');
+    card.appendChild(head);
+
+    const body = document.createElement('div');
+    body.className = 'group-body';
+    for (const j of byGroup[g]) {
+      const row = document.createElement('div');
+      row.className = 'joint-row';
+      row.id = `row_${j.name}`;
+      const minV = toDisp(j.lower).toFixed(3);
+      const maxV = toDisp(j.upper).toFixed(3);
+      const stepV = useDeg ? '0.5' : '0.01';
+      row.innerHTML = `
+        <span class="jname" title="${j.name}">${j.name}</span>
+        <input id="sl_${j.name}" type="range" min="${minV}" max="${maxV}" step="${stepV}" value="${toDisp(j.q_goal).toFixed(3)}" />
+        <input id="num_${j.name}" class="jnum" type="number" min="${minV}" max="${maxV}" step="${stepV}" value="${toDisp(j.q_goal).toFixed(3)}" />
+        <div class="jmeta">
+          <span id="act_${j.name}">关节: 0.000 · 电机: 0.000</span>
+          <span style="display:flex;align-items:center;gap:6px;">
+            <span id="tau_${j.name}">τ: 0.00 / ${j.effort_limit.toFixed(1)}</span>
+            <button id="cz_${j.name}" style="padding:1px 5px;font-size:10px;" title="将此轴当前位置标定为机器人关节 0 位并保存 zero_rad">标0</button>
+          </span>
+        </div>
+      `;
+      row.querySelector(`#cz_${j.name}`).onclick = async () => {
+        if (lastState && lastState.mode === 'real' && lastState.enabled) {
+          document.getElementById('statusText').textContent = '请先禁用 PD 输出，再标定单轴 0 位';
+          return;
+        }
+        const res = await post('/api/calibrate_zero', { name: j.name });
+        if (res.message) document.getElementById('statusText').textContent = res.message;
+      };
+      row.addEventListener('mouseenter', () => {
+        if (robot && robot.joints[j.name] && !draggingJoint) setJointHighlight(robot.joints[j.name], true);
+      });
+      row.addEventListener('mouseleave', () => {
+        if (robot && robot.joints[j.name] && draggingJoint !== robot.joints[j.name] && hoveredJoint !== robot.joints[j.name]) {
+          setJointHighlight(robot.joints[j.name], false);
+        }
+      });
+
+      const sl = row.querySelector(`#sl_${j.name}`);
+      const num = row.querySelector(`#num_${j.name}`);
+      sl.addEventListener('input', () => {
+        const val = parseFloat(sl.value);
+        num.value = val.toFixed(3);
+        const rad = fromDisp(val);
+        if (ghostRobot && ghostRobot.joints[j.name]) ghostRobot.setJointValue(j.name, rad);
+        post('/api/target', { name: j.name, value: rad });
+      });
+      num.addEventListener('focus', () => { editingName = j.name; });
+      num.addEventListener('blur', () => { editingName = null; });
+      num.addEventListener('change', () => {
+        const val = parseFloat(num.value);
+        if (!Number.isFinite(val)) return;
+        sl.value = val;
+        const rad = fromDisp(val);
+        if (ghostRobot && ghostRobot.joints[j.name]) ghostRobot.setJointValue(j.name, rad);
+        post('/api/target', { name: j.name, value: rad });
+      });
+      body.appendChild(row);
+    }
+    card.appendChild(body);
+    container.appendChild(card);
+  }
+  document.getElementById('pMaxVel').value = state.params.max_vel;
+  document.getElementById('pKp').value = state.params.kp;
+  document.getElementById('pKd').value = state.params.kd;
+  document.getElementById('pMaxEff').value = state.params.max_effort;
+  uiBuilt = true;
+}
+
+function renderState(state) {
+  lastState = state;
+  if (!uiBuilt) buildSidebar(state);
+
+  const badge = document.getElementById('modeBadge');
+  badge.textContent = state.mode.toUpperCase();
+  badge.className = 'badge ' + state.mode;
+  document.getElementById('statusText').textContent = state.status;
+
+  const enBtn = document.getElementById('enableBtn');
+  enBtn.textContent = state.enabled ? '禁用 PD 输出' : '使能 PD 输出';
+  enBtn.classList.toggle('active', state.enabled);
+
+  let anyDiff = false;
+  for (const j of state.joints) {
+    const sl = document.getElementById(`sl_${j.name}`);
+    const num = document.getElementById(`num_${j.name}`);
+    const act = document.getElementById(`act_${j.name}`);
+    const tau = document.getElementById(`tau_${j.name}`);
+    const isThisDragged = draggingJoint && draggingJoint.name === j.name;
+
+    if (sl && document.activeElement !== sl && !isThisDragged) {
+      sl.value = toDisp(j.q_goal).toFixed(3);
+    }
+    if (num && editingName !== j.name && !isThisDragged) {
+      num.value = toDisp(j.q_goal).toFixed(3);
+    }
+    if (act) act.textContent = `关节:${toDisp(j.q_actual).toFixed(2)} 电机:${toDisp(j.q_motor).toFixed(2)} 偏:${toDisp(j.zero_rad).toFixed(2)}`;
+    if (tau) tau.textContent = `τ:${j.tau.toFixed(1)}/${j.effort_limit.toFixed(1)}`;
+
+    if (robot && robot.joints[j.name] && !isThisDragged) {
+      robot.setJointValue(j.name, j.q_actual);
+    }
+    if (ghostRobot && ghostRobot.joints[j.name] && !isThisDragged) {
+      ghostRobot.setJointValue(j.name, j.q_goal);
+    }
+    if (Math.abs(j.q_goal - j.q_actual) > 0.012) anyDiff = true;
+  }
+  if (ghostGroup) ghostGroup.visible = showGhost && (anyDiff || draggingJoint !== null);
+  updateHoverHud();
+}
+
+document.getElementById('exportGoalBtn').onclick = () => {
+  if (!lastState) return;
+  const obj = {};
+  for (const j of lastState.joints) obj[j.name] = Number(toDisp(j.q_goal).toFixed(4));
+  document.getElementById('batchBox').value = JSON.stringify(obj, null, 2);
+};
+document.getElementById('exportActualBtn').onclick = () => {
+  if (!lastState) return;
+  const obj = {};
+  for (const j of lastState.joints) obj[j.name] = Number(toDisp(j.q_actual).toFixed(4));
+  document.getElementById('batchBox').value = JSON.stringify(obj, null, 2);
+};
+document.getElementById('applyBatchBtn').onclick = async () => {
+  const txt = document.getElementById('batchBox').value.trim();
+  if (!txt) return;
+  try {
+    const parsed = JSON.parse(txt);
+    if (Array.isArray(parsed)) {
+      await post('/api/target', { values: parsed.map(v => fromDisp(Number(v))) });
+    } else if (parsed && typeof parsed === 'object') {
+      const converted = {};
+      for (const [k, v] of Object.entries(parsed)) converted[k] = fromDisp(Number(v));
+      await post('/api/target', { joints: converted });
+    }
+  } catch (e) {
+    document.getElementById('statusText').textContent = 'JSON 解析失败: ' + e.message;
+  }
+};
+
+async function poll() {
+  try {
+    const res = await fetch('/api/state');
+    renderState(await res.json());
+  } catch (_) {}
+  setTimeout(poll, 80);
+}
+poll();
+</script>
+</body>
+</html>

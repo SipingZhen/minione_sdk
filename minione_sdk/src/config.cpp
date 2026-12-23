@@ -45,6 +45,16 @@ T value_or(const YAML::Node& node, const char* key, T fallback)
     return field ? field.as<T>() : fallback;
 }
 
+ParallelAnkleConfig parse_ankle(const YAML::Node& node)
+{
+    const auto slot = node["upper_slot"].as<std::string>();
+    if (slot != "pitch" && slot != "roll")
+        throw std::invalid_argument("upper_slot must be pitch or roll");
+    return {node["crank_mm"].as<double>(), node["half_width_mm"].as<double>(),
+            node["upper_height_mm"].as<double>(), node["lower_height_mm"].as<double>(),
+            slot == "pitch", node["max_actuator_effort_nm"].as<std::array<double, 2>>()};
+}
+
 std::chrono::milliseconds interval(const YAML::Node& node, const char* key, int default_ms)
 {
     const int value = value_or(node, key, default_ms);
@@ -79,6 +89,12 @@ Config load_config(const std::string& path)
     else if (ankle_mode == "parallel")
     {
         config.ankle_mode = AnkleMode::Parallel;
+        // Profiles with externally injected transmissions may omit built-in geometry.
+        if (const auto ankles = root["parallel_ankle"])
+        {
+            config.left_ankle = parse_ankle(ankles["left"]);
+            config.right_ankle = parse_ankle(ankles["right"]);
+        }
     }
     else if (ankle_mode != "unconfigured")
     {

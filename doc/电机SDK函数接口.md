@@ -27,8 +27,7 @@
 | `velocity(float vel)` | 设置有符号的速度目标 `vel`。 |
 | `torque(float tqe)` | 设置力矩目标 `tqe`。 |
 | `vel_acc(float vel, float acc)` | 设置速度目标 `vel` 和加速度参数 `acc`。 |
-| `pos_vel_acc(float pos, float vel, float acc)` | 设置位置目标 `pos`，并传入该模式的速度、加速度参数。回到当前零位时可将 `pos` 设为 `0`。 |
-| `pos_vel_MAXtqe(float pos, float vel, float max_tqe)` | 设置位置、速度与最大力矩参数。`MAXtqe` 区分大小写。 |
+| `pos_vel_acc(float pos, float vel, float acc)` | 设置位置目标 `pos`，并传入该模式的速度、加速度参数。回到当前零位时可将 `pos` 设为 `0`。 || `pos_vel_MAXtqe(float pos, float vel, float max_tqe)` | 设置位置、速度与最大力矩参数。`MAXtqe` 区分大小写。 |
 | `pos_vel_tqe_kp_kd(float pos, float vel, float tqe, float kp, float kd)` | 设置位置和速度目标、前馈力矩，以及位置和速度增益。驱动固件执行该模式。 |
 
 默认角度单位由 `ANGLE_UNIT = RADIAN_2PI` 决定。`pos` 为 rad，`vel` 为 rad/s，`acc` 为 rad/s²，`tqe` 与 `max_tqe` 为 N·m，`kp` 为 N·m/rad，`kd` 为 N·m/(rad/s)。应用应根据实机行程和负载验证目标及参数，协议编码范围仅用于数值表示。 [参数转换](../src/convert.cpp) · [发送编码](../src/canport.cpp)

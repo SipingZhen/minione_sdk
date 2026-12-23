@@ -20,6 +20,7 @@ struct Sample {
 class FrameDecoder {
  public:
   std::vector<Sample> consume(const std::uint8_t* data, std::size_t size);
+  void reset() { pending_.clear(); }
   std::size_t checksum_errors() const { return checksum_errors_; }
 
  private:

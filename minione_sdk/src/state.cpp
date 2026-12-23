@@ -1,4 +1,5 @@
 #include "minione_sdk/robot.hpp"
+#include "minione_sdk/ankle_transmission.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -20,6 +21,7 @@ int main(int argc, char** argv)
         if (check_only)
         {
             const auto config = minione::load_config(argv[2]);
+            minione::make_ankle_transmissions(config);
             for (const auto& joint : config.joints)
             {
                 std::printf("CAN %d ID %d %s\n", joint.can_port, joint.motor_id, joint.name.c_str());

@@ -15,6 +15,7 @@
 #include <optional>
 #include <set>
 #include <stdexcept>
+#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -22,9 +23,56 @@ namespace minione
 {
 using Clock = std::chrono::steady_clock;
 
+namespace
+{
+// On Linux, a single HT_COMM_7CAN board exposes 7 USB CDC-ACM interfaces numbered
+// 00, 02, 04, 06, 08, 0a, 0c corresponding to CAN 1..7. Resolving by USB interface
+// avoids depending on ttyACM* enumeration order across reboots or USB hubs.
+std::map<uint8_t, std::string> find_single_ht_comm_7can_ports()
+{
+    const std::filesystem::path by_id("/dev/serial/by-id");
+    std::error_code ec;
+    if (!std::filesystem::is_directory(by_id, ec))
+    {
+        return {};
+    }
+
+    constexpr std::string_view prefix = "usb-Livelybot_HT_COMM_7CAN_";
+    constexpr std::string_view if_tag = "-if";
+    std::map<std::string, std::map<uint8_t, std::string>> boards;
+    for (const auto& entry : std::filesystem::directory_iterator(by_id, ec))
+    {
+        const auto name = entry.path().filename().string();
+        if (name.rfind(prefix, 0) != 0)
+        {
+            continue;
+        }
+        const auto tag_pos = name.rfind(if_tag);
+        if (tag_pos == std::string::npos || tag_pos + if_tag.size() + 2 != name.size())
+        {
+            continue;
+        }
+        unsigned int interface_num = 0;
+        const auto hex = name.substr(tag_pos + if_tag.size());
+        if (std::sscanf(hex.c_str(), "%2x", &interface_num) != 1 || (interface_num % 2) != 0 || interface_num > 12)
+        {
+            continue;
+        }
+        const auto bus = static_cast<uint8_t>(1 + interface_num / 2);
+        boards[name.substr(0, tag_pos)][bus] = entry.path().string();
+    }
+    if (boards.size() == 1)
+    {
+        return boards.begin()->second;
+    }
+    return {};
+}
+}  // namespace
+
 std::map<uint8_t, std::string> resolve_can_ports(const Config& config, uint8_t selected)
 {
     std::map<uint8_t, std::string> resolved;
+    std::optional<std::map<uint8_t, std::string>> by_id_board;
     std::optional<std::vector<std::string>> detected;
     std::set<std::filesystem::path> used;
     if (const auto imu = std::getenv("MINIONE_ACTIVE_IMU_PORT"); imu && *imu)
@@ -40,16 +88,27 @@ std::map<uint8_t, std::string> resolve_can_ports(const Config& config, uint8_t s
             {
                 continue;
             }
-            if (!detected)
+            if (!by_id_board)
             {
-                detected = CanPort::get_ser_list();
+                by_id_board = find_single_ht_comm_7can_ports();
             }
-            if (id > detected->size())
+            if (const auto it = by_id_board->find(id); it != by_id_board->end())
             {
-                throw std::runtime_error("CAN " + std::to_string(id) + " unavailable in auto mode, found " +
-                                         std::to_string(detected->size()) + " communication ports");
+                device = it->second;
             }
-            device = detected->at(id - 1);
+            else
+            {
+                if (!detected)
+                {
+                    detected = CanPort::get_ser_list();
+                }
+                if (id > detected->size())
+                {
+                    throw std::runtime_error("CAN " + std::to_string(id) + " unavailable in auto mode, found " +
+                                             std::to_string(detected->size()) + " communication ports");
+                }
+                device = detected->at(id - 1);
+            }
         }
         const auto physical = std::filesystem::weakly_canonical(device);
         if (!used.insert(physical).second)
@@ -92,6 +151,8 @@ struct Robot::Impl
 
     Impl(const std::string& file, AnkleTransmissions transmissions) : config(load_config(file))
     {
+        if (!transmissions.left && !transmissions.right)
+            transmissions = make_ankle_transmissions(config);
         if (config.ankle_mode == AnkleMode::Parallel && (!transmissions.left || !transmissions.right))
         {
             throw std::logic_error("parallel ankle_mode requires left and right ankle solvers");

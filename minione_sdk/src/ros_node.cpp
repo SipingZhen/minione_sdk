@@ -1,6 +1,7 @@
 #include "minione_sdk/recorder.hpp"
 #include "minione_sdk/transmission.hpp"
 #include "minione_sdk/robot.hpp"
+#include "minione_sdk/ankle_transmission.hpp"
 #ifdef MINIONE_ROS_POLICY
 #include "ros_policy.hpp"
 #endif
@@ -56,6 +57,7 @@ public:
         if (check_only_)
         {
             const auto config = minione::load_config(config_path);
+            minione::make_ankle_transmissions(config);
             for (const auto& [id, device] : config.can_ports)
             {
                 RCLCPP_INFO(get_logger(), "CAN %u -> %s", static_cast<unsigned>(id), device.c_str());

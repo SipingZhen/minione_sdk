@@ -28,12 +28,13 @@ while [[ $# -gt 0 ]]; do
             cat <<'HELP'
 用法: ./run.sh [--check] [--rviz | --no-rviz] [--feedback-only | --effort] [--config 文件]
                [--model ONNX --policy-config YAML]
-               [--imu-topic 话题] [--imu-frame 帧名] [--cmd-topic 话题]
+               [--single-usb] [--imu-topic 话题] [--imu-frame 帧名] [--cmd-topic 话题]
                [--imu-port 串口或auto] [--imu-baud 波特率] [--imu-mount-deg R,P,Y] [--imu-tf]
                [--can-port 编号=串口或auto]  可重复指定，例如 --can-port 7=/dev/ttyACM4
                [--joystick 设备 | --no-joystick] [--stand-config YAML] [--no-record]
        ./run.sh --imu-only [--imu-port 串口] [--rviz]  单独读取 IMU，不打开 CAN
 整机部署默认打开 RViz。--no-rviz 关闭窗口，--check 不启动图形界面。
+--single-usb 启用单 USB 线一体模式（自动按 /dev/serial/by-id 绑定通信板 CAN 1/2/4/5/7 与 CP2102N IMU）。
 --imu-only 默认在终端监测，配合 --rviz 打开窗口。外部 IMU 话题可用 --imu-tf。
 整机默认上身 IMU (waist_yaw_link)，已补偿的基座话题使用 --imu-frame base_link。
 默认加载项目内的 Minione 步态策略，发布 21 轴反馈，初始保持禁用。
@@ -47,6 +48,7 @@ HELP
             MINIONE_STAND_CONFIG=$(realpath -- "$2")
             shift 2 ;;
         --check) check=true; shift ;;
+        --single-usb) imu_port=auto; shift ;;
         --imu-only) imu_only=true; shift ;;
         --imu-tf) imu_tf=true; shift ;;
         --rviz) rviz=true; shift ;;

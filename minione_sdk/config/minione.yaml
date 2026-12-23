@@ -7,7 +7,23 @@ period_ms: 20     # 状态发布和空闲反馈查询，50 Hz
 pd_period_ms: 2   # 真机输出期间读取反馈、重算 PD 和发送力矩，500 Hz
 feedback_timeout_ms: 150
 command_timeout_ms: 200
-# 整机策略启用前需核对踝机构。direct 用于独立驱动，parallel 需要实际解算器。
+# 独立驱动用 direct。并联踝需核对以下参数并取消注释后再选择 parallel。
+# 仅供离线调试：STL 估算尺寸，球心横距、上下电机顺序和方向待实测。详见 deploy/README.md。
+# parallel_ankle:
+#   left:
+#     crank_mm: 32
+#     half_width_mm: 43.15
+#     upper_height_mm: 141
+#     lower_height_mm: 78.5
+#     upper_slot: pitch
+#     max_actuator_effort_nm: [0, 0]
+#   right:
+#     crank_mm: 32
+#     half_width_mm: 43.15
+#     upper_height_mm: 141
+#     lower_height_mm: 78.5
+#     upper_slot: pitch
+#     max_actuator_effort_nm: [0, 0]
 ankle_mode: unconfigured
 joints:
   waist_yaw_joint:      {can: 1, id: 1, max_effort_nm: 0}

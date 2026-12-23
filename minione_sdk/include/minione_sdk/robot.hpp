@@ -7,6 +7,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -29,6 +30,16 @@ struct JointConfig
 
 enum class AnkleMode { Unconfigured, Direct, Parallel };
 
+struct ParallelAnkleConfig
+{
+    double crank_mm;
+    double half_width_mm;
+    double upper_height_mm;
+    double lower_height_mm;
+    bool upper_in_pitch_slot;
+    std::array<double, 2> max_actuator_effort_nm; // calibrated pitch, roll slots
+};
+
 struct Config
 {
     std::vector<JointConfig> joints;
@@ -38,6 +49,8 @@ struct Config
     AnkleMode ankle_mode = AnkleMode::Unconfigured;
     std::chrono::milliseconds pd_period = period;
     std::map<uint8_t, std::string> can_ports;
+
+    std::optional<ParallelAnkleConfig> left_ankle, right_ankle;
 
     // Zero-based SDK index, or -1 if the name is unknown.
     int getJointsIndex(std::string_view name) const;

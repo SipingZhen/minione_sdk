@@ -1,6 +1,6 @@
 #include "minione_sdk/robot.hpp"
 #include "minione_sdk/ankle_transmission.hpp"
-#include "hardware_lock.hpp"
+#include "minione_sdk/hardware_lock.hpp"
 
 #include <algorithm>
 #include <chrono>

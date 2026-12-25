@@ -95,6 +95,7 @@ class JointStudioNode(Node):
         n = len(self.specs)
         self.q_actual = self.controller.q_ref.copy()
         self.q_motor_raw = self.zero_rad + self.direction * self.ratio * self.q_actual
+        self.dq_motor_raw = np.zeros(n, dtype=float)
         self.motor_feedback_ready = (mode == "sim")
         self.last_motor_feedback_mono = time.monotonic() if mode == "sim" else 0.0
         self.dq_actual = np.zeros(n, dtype=float)
@@ -248,6 +249,8 @@ class JointStudioNode(Node):
                         self.q_actual[idx] = (
                             self.direction[idx] * (self.q_motor_raw[idx] - self.zero_rad[idx]) / self.ratio[idx]
                         )
+                if i < len(msg.velocity):
+                    self.dq_motor_raw[idx] = msg.velocity[i]
                 matched += 1
             if matched == len(self.specs):
                 self.motor_feedback_ready = True
@@ -519,19 +522,23 @@ class JointStudioNode(Node):
     def api_calibrate_zero(self, payload: dict) -> dict:
         """Record zero_rad = current raw motor angle so current posture becomes robot joint 0, and persist in real mode."""
         with self.lock:
+            def _fail(msg: str) -> dict:
+                self.status_message = msg
+                return {"ok": False, "error": msg}
+
             if self.enabled and self.mode == "real":
-                return {"ok": False, "error": "请先禁用 PD 输出后再重新标定机器人 0 位"}
+                return _fail("请先禁用 PD 输出后再重新标定机器人 0 位")
             if self.mode == "real":
                 if not self.motor_feedback_ready:
-                    return {"ok": False, "error": "尚未收到 21 轴电机原始反馈 (/minione/motor_states)，无法标定"}
+                    return _fail("尚未收到 21 轴电机原始反馈 (/minione/motor_states)，无法标定")
                 if (time.monotonic() - self.last_motor_feedback_mono) > 0.15:
-                    return {"ok": False, "error": "电机原始反馈已超时 (>150 ms)，请检查通信后再标定"}
+                    return _fail("电机原始反馈已超时 (>150 ms)，请检查通信后再标定")
 
             target_name = payload.get("name")
             if target_name:
                 idx = self.name_to_idx.get(str(target_name))
                 if idx is None:
-                    return {"ok": False, "error": f"未知关节: {target_name}"}
+                    return _fail(f"未知关节: {target_name}")
                 indices = [idx]
             else:
                 indices = list(range(len(self.specs)))
@@ -539,12 +546,12 @@ class JointStudioNode(Node):
             if self.mode == "real":
                 for idx in indices:
                     if not math.isfinite(float(self.q_motor_raw[idx])):
-                        return {"ok": False, "error": f"关节 {self.specs[idx].name} 电机位置无效，无法标定"}
-                    if abs(float(self.dq_actual[idx])) > 0.05:
-                        return {
-                            "ok": False,
-                            "error": f"关节 {self.specs[idx].name} 仍在运动 (|dq|={abs(float(self.dq_actual[idx])):.3f} > 0.05 rad/s)，请静止后再标定",
-                        }
+                        return _fail(f"关节 {self.specs[idx].name} 电机位置无效，无法标定")
+                    speed = max(abs(float(self.dq_actual[idx])), abs(float(self.dq_motor_raw[idx])) / self.ratio[idx])
+                    if not math.isfinite(speed) or speed > 0.05:
+                        return _fail(
+                            f"关节 {self.specs[idx].name} 仍在运动 (|dq|={speed:.3f} > 0.05 rad/s)，请静止后再标定"
+                        )
 
             touches_parallel_ankle = (
                 self.mode == "real"
@@ -583,7 +590,7 @@ class JointStudioNode(Node):
                 }
                 record_path.write_text(yaml.safe_dump(record_data, sort_keys=False, allow_unicode=True), encoding="utf-8")
             except Exception as err:
-                return {"ok": False, "error": f"保存零偏到 YAML 失败: {err}"}
+                return _fail(f"保存零偏到 YAML 失败: {err}")
 
             for idx in indices:
                 self.zero_rad[idx] = new_zero_rad[idx]
@@ -665,7 +672,13 @@ class JointStudioNode(Node):
                     self._send_json({"error": "not found"}, 404)
 
             def do_POST(self):
-                length = int(self.headers.get("Content-Length", "0"))
+                try:
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length < 0:
+                        raise ValueError("negative Content-Length")
+                except ValueError as err:
+                    self._send_json({"ok": False, "error": f"invalid Content-Length: {err}"}, 400)
+                    return
                 raw = self.rfile.read(length) if length > 0 else b"{}"
                 try:
                     payload = json.loads(raw.decode("utf-8")) if raw.strip() else {}
@@ -675,22 +688,28 @@ class JointStudioNode(Node):
                     except Exception as err:
                         self._send_json({"ok": False, "error": f"invalid JSON/YAML: {err}"}, 400)
                         return
-                if self.path == "/api/target":
-                    self._send_json(node.api_set_target(payload))
-                elif self.path == "/api/params":
-                    self._send_json(node.api_set_params(payload))
-                elif self.path == "/api/enable":
-                    self._send_json(node.api_enable(bool(payload.get("enable", False))))
-                elif self.path == "/api/stop":
-                    self._send_json(node.api_enable(False))
-                elif self.path == "/api/zero":
-                    self._send_json(node.api_zero())
-                elif self.path == "/api/sync":
-                    self._send_json(node.api_sync())
-                elif self.path == "/api/calibrate_zero":
-                    self._send_json(node.api_calibrate_zero(payload))
-                else:
-                    self._send_json({"ok": False, "error": "not found"}, 404)
+                if not isinstance(payload, dict):
+                    self._send_json({"ok": False, "error": "JSON body must be an object"}, 400)
+                    return
+                try:
+                    if self.path == "/api/target":
+                        self._send_json(node.api_set_target(payload))
+                    elif self.path == "/api/params":
+                        self._send_json(node.api_set_params(payload))
+                    elif self.path == "/api/enable":
+                        self._send_json(node.api_enable(bool(payload.get("enable", False))))
+                    elif self.path == "/api/stop":
+                        self._send_json(node.api_enable(False))
+                    elif self.path == "/api/zero":
+                        self._send_json(node.api_zero())
+                    elif self.path == "/api/sync":
+                        self._send_json(node.api_sync())
+                    elif self.path == "/api/calibrate_zero":
+                        self._send_json(node.api_calibrate_zero(payload))
+                    else:
+                        self._send_json({"ok": False, "error": "not found"}, 404)
+                except (TypeError, ValueError) as err:
+                    self._send_json({"ok": False, "error": f"invalid parameter: {err}"}, 400)
 
         server = ThreadingHTTPServer((host, port), Handler)
         server.daemon_threads = True

@@ -89,6 +89,7 @@ private:
 
     prot_cdc2comm_s prot_tdata{};
     serial::Serial ser_dev;
+    std::mutex ser_close_mutex;
     std::mutex feedback_mutex;
     std::thread ser_recv_thread;
     std::atomic<bool> stop_recv{false};
@@ -101,6 +102,7 @@ private:
               const std::string& device = {});
 
     void ser_init(std::string port_name);
+    void close_serial_safely();
     void port_tdata_clean(const uint8_t mode, const uint16_t len);
     void comm_init(void);
     void update_comm_version(void);

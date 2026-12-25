@@ -336,7 +336,7 @@ std::string resolve_robot_config_path(const std::string& sine_config_path,
     {
         throw std::invalid_argument("sine config must be a YAML mapping: " + sine_config_path);
     }
-    const auto robot_cfg = value_or(root, "robot_config", std::string("../minione_sdk/config/minione.yaml"));
+    const auto robot_cfg = value_or(root, "robot_config", std::string("../../minione_sdk/config/minione.yaml"));
     return resolve_relative(sine_config_path, robot_cfg);
 }
 
@@ -366,6 +366,10 @@ SineConfig load_sine_config(const std::string& sine_config_path,
     cfg.hold_kd = require_non_negative("hold_kd", value_or(root, "hold_kd", 1.0));
 
     cfg.control_hz = require_positive("control_hz", value_or(root, "control_hz", 500.0));
+    if (cfg.control_hz > 10000.0)
+    {
+        throw std::invalid_argument("control_hz must be <= 10000 Hz");
+    }
     cfg.ramp_duration_s = require_non_negative("ramp_duration_s", value_or(root, "ramp_duration_s", 2.0));
     cfg.fade_in_s = require_non_negative("fade_in_s", value_or(root, "fade_in_s", 1.0));
     cfg.duration_s = require_non_negative("duration_s", value_or(root, "duration_s", 0.0));
@@ -435,6 +439,26 @@ SineConfig load_sine_config(const std::string& sine_config_path,
     }
     else
     {
+        // If --joint matches an entry in targets:, inherit its defaults before applying CLI overrides.
+        YAML::Node source_node = root;
+        if (targets_node && targets_node.IsSequence() && overrides.joint_name.has_value())
+        {
+            for (std::size_t i = 0; i < targets_node.size(); ++i)
+            {
+                const auto entry = targets_node[i];
+                if (!entry.IsMap())
+                {
+                    continue;
+                }
+                const auto name_node = entry["joint_name"] ? entry["joint_name"] : entry["joint"];
+                if (name_node && !name_node.IsNull() && name_node.as<std::string>() == *overrides.joint_name)
+                {
+                    source_node = entry;
+                    break;
+                }
+            }
+        }
+
         SineTargetConfig target;
         if (overrides.joint_name)
         {
@@ -442,7 +466,7 @@ SineConfig load_sine_config(const std::string& sine_config_path,
         }
         else
         {
-            target.joint_name = read_required_string(root, "joint_name", "joint", "sine_config");
+            target.joint_name = read_required_string(source_node, "joint_name", "joint", "sine_config");
         }
         target.joint_index = robot_config.getJointsIndex(target.joint_name);
         if (target.joint_index < 0)
@@ -450,17 +474,19 @@ SineConfig load_sine_config(const std::string& sine_config_path,
             throw std::invalid_argument("unknown joint_name '" + target.joint_name +
                                         "'. Valid joints: " + valid_joint_names_list(robot_config));
         }
-        target.control_mode = cfg.default_control_mode;
+        target.control_mode = source_node["control_mode"]
+                                  ? parse_control_mode(source_node["control_mode"].as<std::string>())
+                                  : cfg.default_control_mode;
         target.frequency_hz = overrides.frequency_hz
                                   ? require_non_negative("--freq", *overrides.frequency_hz)
                                   : require_non_negative(
                                         "frequency_hz",
-                                        read_required_double(root, {"frequency_hz", "frequency"}, "sine_config"));
+                                        read_required_double(source_node, {"frequency_hz", "frequency"}, "sine_config"));
         target.amplitude = overrides.amplitude
                                ? require_non_negative("--amp", *overrides.amplitude)
                                : require_non_negative(
                                      "amplitude_rad",
-                                     read_required_double(root, {"amplitude_rad", "amplitude", "amplitude_nm"}, "sine_config"));
+                                     read_required_double(source_node, {"amplitude_rad", "amplitude", "amplitude_nm"}, "sine_config"));
         if (overrides.center_auto)
         {
             target.center_rad = std::nullopt;
@@ -471,11 +497,11 @@ SineConfig load_sine_config(const std::string& sine_config_path,
         }
         else
         {
-            target.center_rad = parse_center_node(root["center_rad"], "center_rad");
+            target.center_rad = parse_center_node(source_node["center_rad"], "center_rad");
         }
-        target.phase_rad = require_finite("phase_rad", value_or(root, "phase_rad", 0.0));
-        target.kp = cfg.default_kp;
-        target.kd = cfg.default_kd;
+        target.phase_rad = require_finite("phase_rad", value_or(source_node, "phase_rad", 0.0));
+        target.kp = require_non_negative("kp", value_or(source_node, "kp", cfg.default_kp));
+        target.kd = require_non_negative("kd", value_or(source_node, "kd", cfg.default_kd));
         (void)has_cli_single_override;
         cfg.targets.push_back(std::move(target));
     }

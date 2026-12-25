@@ -49,7 +49,7 @@ CanPort::~CanPort()
     {
         ser_recv_thread.join();
     }
-    ser_dev.close();
+    close_serial_safely();
 
 #ifdef CANPORT_LOG_PATH
     std::lock_guard<std::mutex> lock(canport_log_mutex[can_port_id]);
@@ -240,6 +240,21 @@ void CanPort::ser_init(std::string port_name)
     
     PRINT_INFO_G("[CanPort%d] serial port %s init ok", can_port_id, port_name.c_str());
     ser_recv_thread = std::thread(&CanPort::recv, this);
+}
+
+void CanPort::close_serial_safely()
+{
+    const std::lock_guard<std::mutex> lock(ser_close_mutex);
+    try
+    {
+        if (ser_dev.isOpen())
+        {
+            ser_dev.close();
+        }
+    }
+    catch (const std::exception&)
+    {
+    }
 }
 
 
@@ -793,7 +808,7 @@ bool CanPort::send_checked()
     catch(const std::exception& e)
     {
         PRINT_ERROR("[CanPort%d] serial send err: %s", can_port_id, e.what());
-        ser_dev.close();
+        close_serial_safely();
     }
     return false;
 }
@@ -1009,7 +1024,7 @@ void CanPort::recv()
         }
         catch(const std::exception& e)
         {
-            ser_dev.close();
+            close_serial_safely();
         }
     }
 }

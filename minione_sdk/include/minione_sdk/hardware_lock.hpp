@@ -17,7 +17,7 @@ class HardwareLock
 public:
     HardwareLock()
     {
-        // Parent launcher scripts (e.g. recalibrate_zero.sh) may already hold the flock on an inherited fd.
+        // Parent launcher scripts (e.g. recalibrate_zero.sh, joint_sine/run.sh) may already hold the flock.
         if (const char* held = std::getenv("MINIONE_LOCK_HELD"); held && std::string(held) == "1")
         {
             return;
@@ -70,6 +70,15 @@ private:
         const auto exe = std::filesystem::read_symlink("/proc/self/exe", ec);
         if (!ec)
         {
+            // Prefer an explicit "deployment" directory first so colcon's build/deployment/build/...
+            // and build/deployment/install/... both resolve to build/deployment/hardware.lock.
+            for (auto dir = exe.parent_path(); !dir.empty() && dir != dir.root_path(); dir = dir.parent_path())
+            {
+                if (dir.filename() == "deployment")
+                {
+                    return dir / "hardware.lock";
+                }
+            }
             for (auto dir = exe.parent_path(); !dir.empty() && dir != dir.root_path(); dir = dir.parent_path())
             {
                 if (dir.filename() == "build")

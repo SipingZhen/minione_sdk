@@ -1,24 +1,31 @@
 #include "convert.h"
+#include <cmath>
 #include <cstdlib>
 #include <string>
 
 
-// 编码后的整数限幅到 [-32765, 32765]，超出范围时记录对应参数名。
-static int16_t int16_limit(const int32_t data, const std::string &str)
+// 编码后的整数限幅到 [-32765, 32765]，非有限值安全归零，超出范围时记录对应参数名。
+static int16_t int16_limit(const float data, const std::string &str)
 {
-    if (data >= 32765)
+    if (!std::isfinite(data))
     {
-        PRINT_ERROR("%s: data=%d out of range [-32760, 32760], clamped", str.c_str(), data);
+        PRINT_ERROR("%s: non-finite value, clamped to 0", str.c_str());
+        return 0;
+    }
+
+    if (data > 32765.0f)
+    {
+        PRINT_ERROR("%s: data=%.1f out of range [-32765, 32765], clamped", str.c_str(), data);
         return static_cast<int16_t>(32765);
     }
 
-    if (data <= -32765)
+    if (data < -32765.0f)
     {
-        PRINT_ERROR("%s: data=%d out of range [-32760, 32760], clamped", str.c_str(), data);
+        PRINT_ERROR("%s: data=%.1f out of range [-32765, 32765], clamped", str.c_str(), data);
         return static_cast<int16_t>(-32765);
     }
 
-    return static_cast<int16_t>(data);
+    return static_cast<int16_t>(static_cast<int32_t>(data));
 }
 
 // 角度相关的控制量先换算到以圈数为基础的单位，再乘各自的协议比例。

@@ -1,5 +1,5 @@
 #include "minione_sdk/robot.hpp"
-#include "hardware_lock.hpp"
+#include "minione_sdk/hardware_lock.hpp"
 
 #include "canport.h"
 #include <yaml-cpp/yaml.h>
@@ -419,8 +419,8 @@ int main(int argc, char** argv)
             return 0;
         }
 
-        // Software zero-offset calibration ONLY: record current motor raw positions as zero_rad
-        // in YAML without modifying the motor's internal hardware zero position.
+        // Software zero-offset calibration ONLY: sample current motor raw positions,
+        // verify stationarity on a second read BEFORE modifying disk, then atomically save zero_rad.
         std::map<std::string, double> new_zeros;
         for (const auto& group : groups)
         {
@@ -436,9 +436,10 @@ int main(int argc, char** argv)
             }
         }
 
-        save_zero_offsets_to_yaml(config_path, new_zeros);
+        std::this_thread::sleep_for(40ms);
 
-        // Re-read stationary feedback and verify calibrated joint angles are within +/-0.02 rad of 0.
+        // Verify stationary stability on a second independent read BEFORE writing YAML.
+        std::map<std::string, double> verified_q;
         for (const auto& group : groups)
         {
             if (interrupted)
@@ -455,11 +456,22 @@ int main(int argc, char** argv)
                 const double q_joint = jc.direction * (raw - zero_rad) / jc.ratio;
                 if (std::abs(q_joint) > 0.02)
                 {
-                    throw std::runtime_error(axis.second + ": calibrated joint angle outside +/-0.02 rad tolerance (" +
-                                             std::to_string(q_joint) + " rad)");
+                    throw std::runtime_error(axis.second + ": position drifted outside +/-0.02 rad before save (" +
+                                             std::to_string(q_joint) + " rad); YAML left unchanged");
                 }
+                verified_q[axis.second] = q_joint;
+            }
+        }
+
+        save_zero_offsets_to_yaml(config_path, new_zeros);
+
+        for (const auto& group : groups)
+        {
+            for (const auto& axis : group.second)
+            {
                 std::printf("Calibrated (YAML zero_rad): CAN %d ID %d %-20s zero_rad=%+.6f rad  joint_q=%+.6f rad\n",
-                            group.first, axis.first, axis.second.c_str(), zero_rad, q_joint);
+                            group.first, axis.first, axis.second.c_str(),
+                            new_zeros.at(axis.second), verified_q.at(axis.second));
             }
             std::printf("CAN %d: software zero_rad calibrated and verified (motor hardware zero untouched)\n", group.first);
             std::fflush(stdout);

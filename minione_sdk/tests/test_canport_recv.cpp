@@ -1,4 +1,5 @@
 #include "canport.h"
+#include "convert.h"
 #include "crc.h"
 #include "serial_struct.h"
 
@@ -71,6 +72,14 @@ void require(bool cond, const char* msg)
 
 int main()
 {
+    // Verify NaN / +/-Inf conversion safety (non-finite safely encodes 0, finite overflow clamps to +/-32765)
+    require(tqe_float2int(std::nanf("")) == 0, "tqe_float2int(NaN) must return 0");
+    require(pos_float2int(std::nanf("")) == 0, "pos_float2int(NaN) must return 0");
+    require(tqe_float2int(INFINITY) == 0, "tqe_float2int(+Inf) must return 0");
+    require(tqe_float2int(-INFINITY) == 0, "tqe_float2int(-Inf) must return 0");
+    require(tqe_float2int(1000.0f) == 32765, "tqe_float2int(overflow) must clamp to +32765");
+    require(tqe_float2int(-1000.0f) == -32765, "tqe_float2int(-overflow) must clamp to -32765");
+
     const int master = ::posix_openpt(O_RDWR | O_NOCTTY);
     require(master >= 0, "posix_openpt failed");
     require(::grantpt(master) == 0 && ::unlockpt(master) == 0, "grantpt/unlockpt failed");

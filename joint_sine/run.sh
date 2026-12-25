@@ -72,7 +72,7 @@ done
 config=$(realpath -- "$config")
 
 BIN_ROOT="$REPO_ROOT/build/joint_sine/minione_joint_sine"
-BIN_STANDALONE="$SINE_DIR/build/minione_joint_sine"
+BIN_STANDALONE="$REPO_ROOT/build/joint_sine-standalone/minione_joint_sine"
 BIN=""
 
 if [[ "$force_build" = false ]]; then
@@ -86,9 +86,14 @@ fi
 if [[ -z "$BIN" ]]; then
     jobs=${MINIONE_BUILD_JOBS:-4}
     echo "joint_sine: 正在编译 minione_joint_sine ..." >&2
-    cmake -S "$SINE_DIR" -B "$REPO_ROOT/build/joint_sine" -DCMAKE_BUILD_TYPE=Release
-    cmake --build "$REPO_ROOT/build/joint_sine" --target minione_joint_sine --parallel "$jobs"
-    BIN="$BIN_ROOT"
+    if [[ -f "$REPO_ROOT/build/CMakeCache.txt" ]]; then
+        cmake --build "$REPO_ROOT/build" --target minione_joint_sine --parallel "$jobs"
+        BIN="$BIN_ROOT"
+    else
+        cmake -S "$SINE_DIR" -B "$REPO_ROOT/build/joint_sine-standalone" -DCMAKE_BUILD_TYPE=Release
+        cmake --build "$REPO_ROOT/build/joint_sine-standalone" --target minione_joint_sine --parallel "$jobs"
+        BIN="$BIN_STANDALONE"
+    fi
 fi
 
 cmd=("$BIN" "--config" "$config")
@@ -112,6 +117,13 @@ elif [[ "$mode" = "sim" ]]; then
     fi
     exec "${cmd[@]}"
 else
-    mkdir -p "$MINIONE_DEPLOY_BUILD"
-    exec flock -n -F "$MINIONE_DEPLOY_BUILD/hardware.lock" "${cmd[@]}"
+    lock_file="${MINIONE_HARDWARE_LOCK:-$MINIONE_DEPLOY_BUILD/hardware.lock}"
+    mkdir -p "$(dirname -- "$lock_file")"
+    exec 9>>"$lock_file"
+    if ! flock -n 9; then
+        printf 'joint_sine: 硬件串口锁 (%s) 已被其他实机程序占用，请先停止正在运行的控制程序。\n' "$lock_file" >&2
+        exit 1
+    fi
+    export MINIONE_LOCK_HELD=1
+    exec "${cmd[@]}"
 fi

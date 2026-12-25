@@ -243,10 +243,19 @@ def test_real_node_safety_fixes() -> None:
             assert r_waist["ok"] is True and r_waist.get("requires_restart") is False
             assert node.restart_required_for_ankle_zero is False
 
-            # 4. Calibrating a parallel-ankle joint saves YAML, sets requires_restart, and blocks PD re-enable
+            # 4. Uncalibrated parallel ankle moving on /minione/motor_states must be rejected even if dq_actual == 0
             ankle_idx = node.name_to_idx["l_ankle_pitch_joint"]
             node.q_actual[ankle_idx] = 0.18
             node.q_motor_raw[ankle_idx] = 0.33
+            node.dq_actual[ankle_idx] = 0.0
+            node.dq_motor_raw[ankle_idx] = 0.20
+            node.last_motor_feedback_mono = time.monotonic()
+            r_moving = node.api_calibrate_zero({"name": "l_ankle_pitch_joint"})
+            assert r_moving["ok"] is False and "仍在运动" in r_moving["error"]
+            assert "仍在运动" in node.api_state()["status"]
+
+            # 5. Once stationary, calibrating a parallel-ankle joint saves YAML, sets requires_restart, and blocks PD re-enable
+            node.dq_motor_raw[ankle_idx] = 0.0
             node.last_motor_feedback_mono = time.monotonic()
             r_ankle = node.api_calibrate_zero({"name": "l_ankle_pitch_joint"})
             assert r_ankle["ok"] is True and r_ankle.get("requires_restart") is True
@@ -255,7 +264,7 @@ def test_real_node_safety_fixes() -> None:
             assert node.api_state()["requires_restart"] is True
             r_en = node.api_enable(True)
             assert r_en["ok"] is False and r_en.get("requires_restart") is True and node.enabled is False
-            print("Unit tests passed: real-mode non-blocking timeout stop, lock-free RPC, parallel-ankle zero restart guard")
+            print("Unit tests passed: real-mode non-blocking timeout stop, lock-free RPC, motor velocity guard & parallel-ankle restart guard")
     finally:
         if had_record and prev_record_bytes is not None:
             record_path.write_bytes(prev_record_bytes)

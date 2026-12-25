@@ -232,14 +232,22 @@ class LinearInterpolatorPD:
         kd: float | None = None,
         max_effort: float | None = None,
     ) -> None:
-        if max_vel is not None and math.isfinite(max_vel):
-            self.max_vel = float(np.clip(max_vel, 0.01, HARD_MAX_VEL_RAD_S))
-        if kp is not None and math.isfinite(kp):
-            self.kp[:] = max(0.0, float(kp))
-        if kd is not None and math.isfinite(kd):
-            self.kd[:] = max(0.0, float(kd))
-        if max_effort is not None and math.isfinite(max_effort):
-            self.ui_max_effort[:] = np.minimum(self.urdf_effort, max(0.0, float(max_effort)))
+        if max_vel is not None:
+            v = float(max_vel)
+            if math.isfinite(v):
+                self.max_vel = float(np.clip(v, 0.01, HARD_MAX_VEL_RAD_S))
+        if kp is not None:
+            v = float(kp)
+            if math.isfinite(v):
+                self.kp[:] = max(0.0, v)
+        if kd is not None:
+            v = float(kd)
+            if math.isfinite(v):
+                self.kd[:] = max(0.0, v)
+        if max_effort is not None:
+            v = float(max_effort)
+            if math.isfinite(v):
+                self.ui_max_effort[:] = np.minimum(self.urdf_effort, max(0.0, v))
 
     def sync_to_actual(self, q_actual: np.ndarray) -> None:
         clamped = np.clip(np.asarray(q_actual, dtype=float), self.lower, self.upper)

@@ -8,6 +8,9 @@ if [[ -x "$script_dir/minione_zero" ]]; then
 else
     binary="${MINIONE_ZERO_BIN:-$script_dir/../../build/minione-deploy/minione_zero}"
     if [[ -z "${MINIONE_ZERO_BIN:-}" && ! -x "$binary" ]]; then
+        binary="$script_dir/../../build/deployment/install/minione_sdk/lib/minione_sdk/minione_zero"
+    fi
+    if [[ -z "${MINIONE_ZERO_BIN:-}" && ! -x "$binary" ]]; then
         binary="$script_dir/../../build/minione_sdk/minione_zero"
     fi
     default_lock="$script_dir/../../build/deployment/hardware.lock"

@@ -1,6 +1,7 @@
 #include "joint_sine.hpp"
 
 #include "minione_sdk/ankle_transmission.hpp"
+#include "minione_sdk/hardware_lock.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -391,15 +392,20 @@ int main(int argc, char** argv)
 
         auto sine_config = minione_sine::load_sine_config(opts.config_path, robot_config, opts.overrides);
 
-        std::map<std::string, minione_sine::UrdfJointLimit> urdf_limits;
-        if (!sine_config.urdf_path.empty() && std::filesystem::is_regular_file(sine_config.urdf_path))
-        {
-            urdf_limits = minione_sine::load_urdf_joint_limits(sine_config.urdf_path);
-        }
-        else if (sine_config.enforce_urdf_limits)
-        {
-            throw std::runtime_error("URDF file not found for limit enforcement: " + sine_config.urdf_path);
-        }
+        auto load_limits_for = [](const minione_sine::SineConfig& cfg) {
+            std::map<std::string, minione_sine::UrdfJointLimit> loaded;
+            if (!cfg.urdf_path.empty() && std::filesystem::is_regular_file(cfg.urdf_path))
+            {
+                loaded = minione_sine::load_urdf_joint_limits(cfg.urdf_path);
+            }
+            else if (cfg.enforce_urdf_limits)
+            {
+                throw std::runtime_error("URDF file not found for limit enforcement: " + cfg.urdf_path);
+            }
+            return loaded;
+        };
+
+        auto urdf_limits = load_limits_for(sine_config);
 
         const auto static_warnings = minione_sine::validate_limits(sine_config, urdf_limits, nullptr);
         for (const auto& w : static_warnings)
@@ -418,6 +424,12 @@ int main(int argc, char** argv)
                     std::printf("  [NOTE] %s has max_effort_nm=0 in robot_config (OK for dry-run/sim; set positive limit for real robot)\n",
                                 jc.name.c_str());
                 }
+                else if (t.control_mode == minione_sine::ControlMode::Torque && t.amplitude > jc.max_effort_nm)
+                {
+                    throw std::invalid_argument(
+                        "joint '" + jc.name + "': torque amplitude (" + std::to_string(t.amplitude) +
+                        " N*m) exceeds max_effort_nm (" + std::to_string(jc.max_effort_nm) + " N*m)");
+                }
             }
             return 0;
         }
@@ -426,7 +438,7 @@ int main(int argc, char** argv)
         std::signal(SIGTERM, handle_signal);
 
         CsvLogger logger(sine_config.log_csv);
-        const double print_period_s = sine_config.print_hz > 0.0 ? (1.0 / sine_config.print_hz) : 0.0;
+        double print_period_s = sine_config.print_hz > 0.0 ? (1.0 / sine_config.print_hz) : 0.0;
 
         if (opts.sim)
         {
@@ -449,8 +461,8 @@ int main(int argc, char** argv)
             }
 
             auto generator = std::make_unique<minione_sine::SineGenerator>(sine_config, start_pos);
-            const double dt = 1.0 / sine_config.control_hz;
-            const auto step_period = std::chrono::duration_cast<Clock::duration>(Seconds(dt));
+            double dt = 1.0 / sine_config.control_hz;
+            auto step_period = std::chrono::duration_cast<Clock::duration>(Seconds(dt));
             auto next_tick = Clock::now();
             double sim_elapsed = 0.0;
             double total_elapsed = 0.0;
@@ -471,13 +483,20 @@ int main(int argc, char** argv)
                         try
                         {
                             auto reloaded = minione_sine::load_sine_config(opts.config_path, robot_config, opts.overrides);
+                            auto reloaded_limits = (reloaded.urdf_path == sine_config.urdf_path && !urdf_limits.empty())
+                                                       ? urdf_limits
+                                                       : load_limits_for(reloaded);
                             const auto cur_pos = extract_positions(plant.states());
-                            const auto rw = minione_sine::validate_limits(reloaded, urdf_limits, &cur_pos);
+                            const auto rw = minione_sine::validate_limits(reloaded, reloaded_limits, &cur_pos);
                             for (const auto& w : rw)
                             {
                                 std::fprintf(stderr, "[WARNING] %s\n", w.c_str());
                             }
+                            urdf_limits = std::move(reloaded_limits);
                             sine_config = std::move(reloaded);
+                            dt = 1.0 / sine_config.control_hz;
+                            step_period = std::chrono::duration_cast<Clock::duration>(Seconds(dt));
+                            print_period_s = sine_config.print_hz > 0.0 ? (1.0 / sine_config.print_hz) : 0.0;
                             generator = std::make_unique<minione_sine::SineGenerator>(sine_config, cur_pos);
                             sim_elapsed = 0.0;
                             std::puts("[HOT-RELOAD] Applied updated sine_config smoothly.");
@@ -523,6 +542,7 @@ int main(int argc, char** argv)
 
         // Real hardware mode
         verify_real_effort_limits(sine_config, robot_config);
+        minione::HardwareLock hw_lock;
         print_summary(sine_config, robot_config, urdf_limits, "REAL");
         std::puts("Opening CAN buses and waiting for healthy 21-joint feedback...");
         std::fflush(stdout);
@@ -544,7 +564,7 @@ int main(int argc, char** argv)
 
         auto cycle_start = Clock::now();
         const auto run_start = cycle_start;
-        const auto step_period = std::chrono::duration_cast<Clock::duration>(Seconds(1.0 / sine_config.control_hz));
+        auto step_period = std::chrono::duration_cast<Clock::duration>(Seconds(1.0 / sine_config.control_hz));
         auto next_tick = cycle_start;
         double next_print = 0.0;
         auto last_mtime = std::filesystem::last_write_time(sine_config.config_path);
@@ -574,14 +594,20 @@ int main(int argc, char** argv)
                         {
                             throw std::invalid_argument("changing robot_config requires restarting the process");
                         }
+                        auto reloaded_limits = (reloaded.urdf_path == sine_config.urdf_path && !urdf_limits.empty())
+                                                   ? urdf_limits
+                                                   : load_limits_for(reloaded);
                         verify_real_effort_limits(reloaded, robot_config);
                         const auto cur_pos = extract_positions(snapshot.joints);
-                        const auto rw = minione_sine::validate_limits(reloaded, urdf_limits, &cur_pos);
+                        const auto rw = minione_sine::validate_limits(reloaded, reloaded_limits, &cur_pos);
                         for (const auto& w : rw)
                         {
                             std::fprintf(stderr, "[WARNING] %s\n", w.c_str());
                         }
+                        urdf_limits = std::move(reloaded_limits);
                         sine_config = std::move(reloaded);
+                        step_period = std::chrono::duration_cast<Clock::duration>(Seconds(1.0 / sine_config.control_hz));
+                        print_period_s = sine_config.print_hz > 0.0 ? (1.0 / sine_config.print_hz) : 0.0;
                         generator = std::make_unique<minione_sine::SineGenerator>(sine_config, cur_pos);
                         cycle_start = now;
                         std::puts("[HOT-RELOAD] Applied updated sine_config smoothly.");

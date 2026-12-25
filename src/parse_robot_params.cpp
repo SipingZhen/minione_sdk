@@ -135,7 +135,8 @@ RobotParams parse_robot_params(const std::string &config_path)
     const std::string config_dir = get_dirname(config_path);
 
     // 入口 YAML 通过 param_file 指向实际的机器人型号配置。
-    std::string param_file = YAML::LoadFile(config_path)["param_file"].as<std::string>();
+    std::string param_file;
+    readConfigParam(YAML::LoadFile(config_path), "param_file", param_file);
     // param_file 为相对路径时，相对 config 文件所在目录解析（原实现相对 CWD；
     // 对默认路径 ../robot_param/robot_config.yaml 二者归一化后结果一致）
     if (!param_file.empty() && param_file[0] != '/' && !config_dir.empty())
@@ -157,6 +158,11 @@ RobotParams parse_robot_params(const std::string &config_path)
 
         readConfigParam(robot_node, "robot_name", params.robot_name, robot_path);
         readConfigParam(robot_node, "canport_num", params.can_port_num, robot_path);
+        if (params.can_port_num < 0 || params.can_port_num > 255)
+        {
+            PRINT_ERROR("Error: 'robot.canport_num'=%d out of valid range [0, 255].", params.can_port_num);
+            std::exit(-1);
+        }
 
         if (robot_node["canport"])
         {
@@ -202,6 +208,13 @@ RobotParams parse_robot_params(const std::string &config_path)
 
                 params.can_ports.push_back(port);
             }
+        }
+
+        if (static_cast<int>(params.can_ports.size()) != params.can_port_num)
+        {
+            PRINT_ERROR("Error: 'robot.canport_num'=%d does not match parsed canport count %zu.",
+                        params.can_port_num, params.can_ports.size());
+            std::exit(-1);
         }
 
         PRINT_INFO_G("Load robot params success: robot_name=%s, canport_num=%d",

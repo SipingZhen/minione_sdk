@@ -244,6 +244,57 @@ def test_validation_errors(binary: Path, tmp: Path) -> None:
     }), encoding="utf-8")
     res = run_bin(binary, ["--config", str(dup_cfg), "--dry-run"])
     assert res.returncode != 0 and "duplicate" in res.stderr
+
+    # Excessive control_hz (> 10000 Hz) must fail cleanly instead of SIGFPE
+    high_hz_cfg = tmp / "high_hz.yaml"
+    high_hz_cfg.write_text(yaml.safe_dump({
+        "robot_config": str(THIRD_EFFORT_CONFIG),
+        "urdf_path": str(URDF_PATH),
+        "joint_name": "waist_yaw_joint",
+        "frequency_hz": 0.5,
+        "amplitude_rad": 0.1,
+        "control_hz": 2e9,
+    }), encoding="utf-8")
+    res = run_bin(binary, ["--config", str(high_hz_cfg), "--dry-run"])
+    assert res.returncode != 0 and "control_hz" in res.stderr
+
+    # Torque mode exceeding max_effort_nm must be caught in --dry-run
+    over_tqe_cfg = tmp / "over_tqe.yaml"
+    over_tqe_cfg.write_text(yaml.safe_dump({
+        "robot_config": str(THIRD_EFFORT_CONFIG),
+        "urdf_path": str(URDF_PATH),
+        "joint_name": "l_elbow_pitch_joint",
+        "control_mode": "torque",
+        "frequency_hz": 1.0,
+        "amplitude_nm": 9.9,
+    }), encoding="utf-8")
+    res = run_bin(binary, ["--config", str(over_tqe_cfg), "--dry-run"])
+    assert res.returncode != 0 and "exceeds max_effort_nm" in res.stderr
+
+    # --joint against targets-only YAML inherits matching target's parameters
+    targets_only_cfg = tmp / "targets_only.yaml"
+    targets_only_cfg.write_text(yaml.safe_dump({
+        "robot_config": str(THIRD_EFFORT_CONFIG),
+        "urdf_path": str(URDF_PATH),
+        "targets": [
+            {"joint_name": "waist_yaw_joint", "frequency_hz": 0.5, "amplitude_rad": 0.1},
+            {"joint_name": "l_elbow_pitch_joint", "frequency_hz": 1.5, "amplitude_rad": 0.25},
+        ],
+    }), encoding="utf-8")
+    res = run_bin(binary, ["--config", str(targets_only_cfg), "--joint", "l_elbow_pitch_joint", "--dry-run"])
+    assert res.returncode == 0 and "l_elbow_pitch_joint" in res.stdout and "f=1.5000 Hz" in res.stdout
+
+    # Direct binary real-mode must respect hardware.lock
+    lock_path = REPO_ROOT / "build" / "deployment" / "hardware.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    holder = subprocess.Popen(["flock", "-n", "-F", str(lock_path), "sleep", "10"])
+    try:
+        time.sleep(0.1)
+        res = run_bin(binary, ["--config", str(DEFAULT_CONFIG)])
+        assert res.returncode != 0 and "hardware lock" in res.stderr, res.stderr
+    finally:
+        holder.terminate()
+        holder.wait(timeout=5)
     print("[PASS] validation & safety limit checks")
 
 

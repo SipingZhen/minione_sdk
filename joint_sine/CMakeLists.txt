@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.16)
+project(minione_joint_sine VERSION 0.1.0 LANGUAGES CXX)
+
+set(MINIONE_REPO_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "Minione repository root")
+if(NOT TARGET minione_robot)
+    set(HIGHTORQUE_BUILD_DEMO OFF CACHE BOOL "Build upstream demos")
+    set(MINIONE_BUILD_ROS2 OFF CACHE BOOL "Build ROS 2 nodes")
+    set(MINIONE_BUILD_GAZEBO OFF CACHE BOOL "Build Gazebo system")
+    set(MINIONE_BUILD_MUJOCO OFF CACHE BOOL "Build MuJoCo simulator")
+    set(MINIONE_BUILD_ONNX OFF CACHE BOOL "Build ONNX inference")
+    add_subdirectory("${MINIONE_REPO_ROOT}/minione_sdk" "${CMAKE_CURRENT_BINARY_DIR}/minione-deploy" EXCLUDE_FROM_ALL)
+endif()
+
+add_library(minione_joint_sine_lib STATIC src/joint_sine.cpp)
+target_compile_features(minione_joint_sine_lib PUBLIC cxx_std_17)
+target_include_directories(minione_joint_sine_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(minione_joint_sine_lib PUBLIC minione_control PRIVATE yaml-cpp)
+
+add_executable(minione_joint_sine src/main.cpp)
+target_compile_features(minione_joint_sine PRIVATE cxx_std_17)
+target_link_libraries(minione_joint_sine PRIVATE minione_joint_sine_lib minione_robot yaml-cpp)

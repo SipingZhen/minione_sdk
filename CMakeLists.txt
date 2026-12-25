@@ -77,4 +77,5 @@ endif()
 
 if(CMAKE_CURRENT_SOURCE_DIR STREQUAL CMAKE_SOURCE_DIR)
     add_subdirectory(minione_sdk minione-deploy)
+    add_subdirectory(joint_sine)
 endif()

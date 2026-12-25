@@ -91,6 +91,8 @@ endif()
 
 add_executable(minione_ankle_test EXCLUDE_FROM_ALL tests/parallel_ankle.cpp)
 target_link_libraries(minione_ankle_test PRIVATE minione_control)
+add_executable(minione_canport_recv_test EXCLUDE_FROM_ALL tests/test_canport_recv.cpp)
+target_link_libraries(minione_canport_recv_test PRIVATE hightorque_robot)
 
 add_executable(minione_zero src/zero.cpp)
 target_link_libraries(minione_zero PRIVATE minione_robot hightorque_robot)

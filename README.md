@@ -60,8 +60,9 @@ conda create --prefix "$PWD/build/minione-deploy-env" --override-channels \
 | 上机前仿真 | `minione_sdk/sim/run_gazebo.py` | 加载带 IMU 与脚底接触的 21 轴物理模型，共用策略和 PD 力矩计算，支持平地、坡道、固定基座和日志 |
 | MuJoCo 仿真 | `minione_sdk/mujoco/run.sh` | 独立的 MuJoCo 窗口和键盘输入，支持无界面速度回放、固定基座和 CSV，使用同一份 Minione 步态模型 |
 | 查看机器人模型 | ROS 2 `view_minione.launch.py` | 选择离线模型或实机反馈源，由 URDF 和 TF 在 RViz 中可视化 |
-| 查询和重标硬件零位 | `minione_sdk/scripts/recalibrate_zero.sh` | 保存各电机的原始位置，按通道重标并复验零位 |
+| 查询和标定软件零位 | `minione_sdk/scripts/recalibrate_zero.sh` | 按全部/CAN 通道/单关节读取静止原始位置，将 `zero_rad` 写入 YAML 并复验（不修改电机硬件零位） |
 | 单轴、多轴和简谐调试 | `example/cpp/` | 直接指定 CAN 和电机 ID，或按 YAML 组织多台电机，运行反馈、位置、零位和五路简谐示例 |
+| 任意关节正弦波测试 | [joint_sine/run.sh](joint_sine/run.sh) | 修改 [sine_config.yaml](joint_sine/config/sine_config.yaml) 对 21 轴中任意关节发送任意频率和振幅的正弦波，支持离线校验、内置仿真与热更新 |
 
 当前地址分配为 CAN 1 腰、CAN 2 右腿、CAN 7 左腿、CAN 4 左臂、CAN 5 右臂。整机部署使用 [minione.yaml](minione_sdk/config/minione.yaml)，台架示例使用 [robot_param/](robot_param/) 下的调试配置。按关节名称对照 [CAN 与关节配置](minione_sdk/README.md#can-拓扑与关节配置)。
 

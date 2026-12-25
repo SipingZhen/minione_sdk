@@ -1,5 +1,6 @@
 #include "minione_sdk/robot.hpp"
 #include "minione_sdk/ankle_transmission.hpp"
+#include "hardware_lock.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -29,6 +30,7 @@ int main(int argc, char** argv)
             return 0;
         }
 
+        minione::HardwareLock hw_lock;
         minione::Robot robot(argv[1]);
         const auto deadline = std::chrono::steady_clock::now() + 2s;
         std::vector<minione::JointState> states;

@@ -1,0 +1,60 @@
+# Minione 关节正弦波（Sine Wave）激励配置文件
+# 修改下方关节名称、频率、振幅即可对任意关节发送指定频率与振幅的正弦波。
+#
+# 21 轴可选关节名称（与 minione.yaml / Minione_21dof.urdf 完全一致）：
+#   腰部 (CAN 1): waist_yaw_joint
+#   右腿 (CAN 2): r_leg_pitch_joint, r_leg_roll_joint, r_leg_yaw_joint,
+#                 r_knee_pitch_joint, r_ankle_pitch_joint, r_ankle_roll_joint
+#   左腿 (CAN 7): l_leg_pitch_joint, l_leg_roll_joint, l_leg_yaw_joint,
+#                 l_knee_pitch_joint, l_ankle_pitch_joint, l_ankle_roll_joint
+#   左臂 (CAN 4): l_arm_pitch_joint, l_arm_roll_joint, l_arm_yaw_joint, l_elbow_pitch_joint
+#   右臂 (CAN 5): r_arm_pitch_joint, r_arm_roll_joint, r_arm_yaw_joint, r_elbow_pitch_joint
+
+# 机器人硬件配置（相对本文件路径或绝对路径）
+# 提示：minione_sdk/config/minione.yaml 默认 max_effort_nm=0（只读）；
+# 上机运动请指向已确认力矩上限与零偏的配置文件，例如 joint_studio/minione_third_effort.yaml。
+robot_config: "../../joint_studio/minione_third_effort.yaml"
+
+# ==================== 方式一：单关节配置（最常用） ====================
+joint_name: "waist_yaw_joint"   # 目标关节名称（21 轴任选）
+frequency_hz: 0.5               # 正弦波频率 (Hz)，支持任意非负值
+amplitude_rad: 0.20             # 正弦波振幅 (rad)，支持任意非负值（torque 模式下单位为 N·m）
+center_rad: "auto"              # 振荡中心 (rad)；"auto" 表示以启动时当前实测角度为中心
+phase_rad: 0.0                  # 初相位 (rad)
+
+# ==================== 方式二：多关节同时激励（可选） ====================
+# 取消下方注释并填入一个或多个关节后，将覆盖上方单关节配置，可同时对多个关节发送不同频率/振幅的正弦波：
+# targets:
+#   - joint_name: "waist_yaw_joint"
+#     frequency_hz: 0.5
+#     amplitude_rad: 0.20
+#     center_rad: "auto"
+#     phase_rad: 0.0
+#     kp: 20.0                  # 可选：覆盖该关节默认 kp
+#     kd: 1.5                   # 可选：覆盖该关节默认 kd
+#   - joint_name: "l_elbow_pitch_joint"
+#     frequency_hz: 1.0
+#     amplitude_rad: 0.25
+#     center_rad: "auto"
+
+# ==================== 控制与安全参数 ====================
+control_mode: "position"        # "position": 位置+速度前馈 PD 跟踪（默认）；"torque": 直接力矩正弦波
+kp: 20.0                        # 目标关节默认位置增益 (N·m/rad)
+kd: 1.5                         # 目标关节默认速度增益 (N·m·s/rad)
+
+other_joints_mode: "hold"       # 其余未激励关节行为："hold"（保持启动角度）或 "zero_torque"（零力矩放松）
+hold_kp: 15.0                   # other_joints_mode="hold" 时的位置增益 (N·m/rad)
+hold_kd: 1.0                    # other_joints_mode="hold" 时的速度增益 (N·m·s/rad)
+
+control_hz: 500.0               # 控制指令刷新频率 (Hz)，与 minione.yaml 的 pd_period_ms=2ms 对齐
+ramp_duration_s: 2.0            # center_rad 为指定数值时，从当前角度平滑过渡到中心位置的时长 (s)
+fade_in_s: 1.0                  # 正弦波振幅平滑淡入时长 (s)，避免启振速度突变；设为 0 则立即满幅
+duration_s: 0.0                 # 运行总时长 (s)；设为 0 表示持续运行直到按 Ctrl+C 停止
+startup_timeout_s: 5.0          # 实机等待 21 轴反馈就绪的超时时间 (s)
+
+hot_reload: false               # 是否在运行中监听本配置文件修改并平滑切换参数（建议默认 false）
+enforce_urdf_limits: true       # 是否强制校验目标范围在 Minione_21dof.urdf 关节限位内
+urdf_path: "../../assets/robot/Minione/urdf/Minione_21dof.urdf"
+
+print_hz: 5.0                   # 终端实时状态打印频率 (Hz)，0 表示不周期打印
+log_csv: ""                     # 可选：CSV 日志输出路径（记录目标与反馈），留空则不记录

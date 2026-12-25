@@ -31,7 +31,7 @@ Minione SDK 负责五路 CAN 上 21 个关节的反馈、整组力矩控制、�
 | Gazebo 仿真 | `sim/run_gazebo.py` | 复用实机的步态与 PD 计算，提供自由基座、脚底接触、IMU、延迟、目标与反馈日志 |
 | MuJoCo 仿真 | `mujoco/run.sh` | 独立使用 MuJoCo、键盘输入和无界面速度回放，接入同一份 Minione 策略和 PD |
 | ROS 2 与 RViz | `view_minione.launch.py` | 离线预览模型，或用实机编码器反馈驱动 21 轴模型。可选启用 ROS 2 整组力矩入口 |
-| 硬件零位维护 | `recalibrate_zero.sh`、`minione_zero` | 查询标定前的电机原始位置，按 CAN 通道重新定义并验证硬件参考零位 |
+| 软件零位标定 | `recalibrate_zero.sh`、`minione_zero` | 查询电机原始位置，将当前参考姿态写入 YAML `zero_rad` 并复验（不修改电机硬件内部零位） |
 | 台架调试 | 仓库的 `example/cpp/` | 用底层 `CanPort` 或 `Robot`、`Motor` 控制指定电机，支持单电机、多电机和五路简谐运动 |
 
 ## 构建和快速验证
@@ -283,21 +283,28 @@ ros2 launch minione_sdk view_minione.launch.py hardware:=true allow_effort:=fals
 
 ## 零位维护
 
-移动到已有零位时，给目标关节下发位置 `0`，电机参考坐标继续沿用原值。重新标定参考零位时，驱动将当前机械位置定义为新的电机原始 `0`。前者适用于回到已知零姿态，后者适用于建立参考姿态。 [台架程序说明](../example/cpp/README.md)
+移动到已有零位时，给目标关节下发关节角 `0`，电机按当前 `zero_rad` 偏置回到机器人参考姿态。整机命令行标零工具 `recalibrate_zero.sh` / `minione_zero` **不修改电机固件内部硬件零位**，而是将当前静止姿态下的电机原始角度写入 YAML 配置中的 `zero_rad` 字段（`q_joint = direction * (q_motor_raw - zero_rad) / ratio`），与 [Joint Studio](../joint_studio/README.md) 保持一致，掉电不丢零。
 
-标定前退出占用通信板的控制程序，把机构固定在已确认的参考姿态，先保存所选通道所有电机的原始位置。以 CAN 7 为例。
+标定前退出占用通信板的控制程序，把机构固定在已确认的参考姿态，先只读查看所选范围的当前电机原始位置与偏置。目标参数支持 `all`（全部 21 轴）、CAN 通道号（如 `7`）或单个关节名（如 `waist_yaw_joint`）：
 
 ```bash
 ./minione_sdk/scripts/recalibrate_zero.sh minione_sdk/config/minione.yaml 7 | tee before_can7_zero.log
 ```
 
-加 `--apply` 才会写入硬件零位。执行前校验静止反馈，写入后检查驱动应答并重新读取原始位置。程序要求标定后所选通道的每台电机都在 `±0.02 rad` 内，再输出该通道已验证。
+加 `--apply` 才会把新的 `zero_rad` 原子写入 YAML 文件。执行前校验无故障且静止（`|vel| ≤ 0.03 rad/s`），写入后重新读取并复验标定后的关节角在 `±0.02 rad` 内：
 
 ```bash
+# 按 CAN 通道标定（例如 CAN 7 左腿）
 ./minione_sdk/scripts/recalibrate_zero.sh minione_sdk/config/minione.yaml 7 --apply
+
+# 或按单个关节名标定
+./minione_sdk/scripts/recalibrate_zero.sh minione_sdk/config/minione.yaml waist_yaw_joint --apply
+
+# 或一次标定全部 21 轴
+./minione_sdk/scripts/recalibrate_zero.sh minione_sdk/config/minione.yaml all --apply
 ```
 
-用 `all` 替换通道号可逐路处理。某路失败时，根据已输出的通道结果和最新读数核对实际进度。脚本按通道处理所有已注册电机，默认的只读查询可作为零位变更记录。硬件参考变化后，如果配置中的 `zero_rad` 先前有偏置，应根据新参考重新核对。用 `MINIONE_ZERO_BIN` 可以为自定义构建目录指定 `minione_zero` 的路径。
+脚本不会向电机发送硬件清零指令；默认的只读查询可作为标定前记录。用 `MINIONE_ZERO_BIN` 可以为自定义构建目录指定 `minione_zero` 的路径。
 
 ## 单电机和多电机台架调试
 
@@ -352,7 +359,7 @@ ros2 launch minione_sdk view_minione.launch.py hardware:=true allow_effort:=fals
 | [src/simulation_limits.cpp](src/simulation_limits.cpp) | 读取构建时从 Minione 模型配置导出的限值，按 SDK 关节顺序校验和组织 |
 | [src/ros_node.cpp](src/ros_node.cpp) | 构建为 `minione_node`。发布 ROS 2 关节状态，并处理可选的力矩订阅和使能服务 |
 | [src/state.cpp](src/state.cpp) | 构建为 `minione_state`。提供离线映射检查和一次性实机反馈快照 |
-| [src/zero.cpp](src/zero.cpp) | 构建为 `minione_zero`。实现在多个 CAN 通道上查询原始位置、检查静止、调用驱动标零并复验 |
+| [src/zero.cpp](src/zero.cpp) | 构建为 `minione_zero`。实现按全部/CAN 通道/单关节查询原始位置、检查静止、写入 YAML `zero_rad` 软件零偏并复验（不修改电机硬件零位） |
 | [launch/](launch/) | ROS 2 启动文件目录 |
 | [launch/view_minione.launch.py](launch/view_minione.launch.py) | 加载 21 轴 URDF、处理安装后的网格路径，启动 TF 发布器，并根据参数选择模拟状态或实机反馈及 RViz |
 | [rviz/](rviz/) | RViz 显示配置目录 |

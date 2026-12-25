@@ -810,8 +810,8 @@ void CanPort::recv()
         prot_rdata.head.s.cmd = 0;
         prot_rdata.head.s.len = 0;
         try
-        {  
-            ser_dev.read(&prot_rdata.head.raw[0], 1);
+        {
+            const size_t head_bytes = ser_dev.read(&prot_rdata.head.raw[0], 1);
             const std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now();
             // 某电机 200 ms 未更新时，用约定的位置值 999 标记反馈超时。
             {
@@ -826,26 +826,39 @@ void CanPort::recv()
                 }
             }
 
-            if (prot_rdata.head.s.head != PROT_HEAD)
+            if (head_bytes != 1 || prot_rdata.head.s.head != PROT_HEAD)
             {
                 continue;
             }
 
-            ser_dev.read(&prot_rdata.head.raw[1], 4);
+            if (ser_dev.read(&prot_rdata.head.raw[1], 4) != 4)
+            {
+                continue;
+            }
             if (prot_rdata.head.s.crc_head != crc8_ccitt(&prot_rdata.head.raw[1], 3))
             {
                 continue;
             }
 
-            ser_dev.read(&prot_rdata.head.raw[5], prot_rdata.head.s.len + 1);
-            if (prot_rdata.head.s.crc_data != crc8_ccitt(&prot_rdata.data.raw[0], prot_rdata.head.s.len))
+            const uint16_t payload_len = prot_rdata.head.s.len;
+            if (payload_len < sizeof(fdcan_state_s) || payload_len > PROT_DATA_LEN)
+            {
+                continue;
+            }
+
+            const size_t body_bytes = static_cast<size_t>(payload_len) + 1;
+            if (ser_dev.read(&prot_rdata.head.raw[5], body_bytes) != body_bytes)
+            {
+                continue;
+            }
+            if (prot_rdata.head.s.crc_data != crc8_ccitt(&prot_rdata.data.raw[0], payload_len))
             {
                 continue;
             }
 
             #if 0
-            printf("cmd %02X, len = %d   ", prot_rdata.head.s.cmd, prot_rdata.head.s.len);
-            for (int i = 0; i < prot_rdata.head.s.len; i++)
+            printf("cmd %02X, len = %d   ", prot_rdata.head.s.cmd, payload_len);
+            for (int i = 0; i < payload_len; i++)
             {
                 printf("0x%02X ", prot_rdata.data.raw[i]);
             }
@@ -859,7 +872,7 @@ void CanPort::recv()
                 {
                     uint8_t *byte_ptr = (uint8_t *)&prot_rdata.head.s.head;
                     std::fprintf(canport_log_file[can_port_id], "[CanPort%d] rx:", can_port_id);
-                    for (size_t i = 0; i < prot_rdata.head.s.len + sizeof(prot_head_s); i++)
+                    for (size_t i = 0; i < static_cast<size_t>(payload_len) + sizeof(prot_head_s); i++)
                     {
                         std::fprintf(canport_log_file[can_port_id], " 0x%.2X", byte_ptr[i]);
                     }
@@ -884,67 +897,103 @@ void CanPort::recv()
                 PRINT_INFO("[CanPort%d] FDCAN warning, fault: %d, rx_err: %d, tx_err: %d", can_port_id, port_state.fault, port_state.rx_err_num, port_state.tx_err_num);
             }
 
+            const size_t data_len = static_cast<size_t>(payload_len) - sizeof(fdcan_state_s);
             const std::lock_guard<std::mutex> lock(feedback_mutex);
             switch (prot_rdata.head.s.cmd)
             {
             case MODE_COMM_VERSION:
-                comm_version.major = prot_rdata.data.s.version.major;
-                comm_version.minor = prot_rdata.data.s.version.minor;
-                comm_version.patch = prot_rdata.data.s.version.patch;
+                if (data_len >= 3)
+                {
+                    comm_version.major = prot_rdata.data.s.version.major;
+                    comm_version.minor = prot_rdata.data.s.version.minor;
+                    comm_version.patch = prot_rdata.data.s.version.patch;
+                }
                 break;
             case MODE_COMM_INIT:
-                comm_init_flag = prot_rdata.data.s.raw[0];
+                if (data_len >= 1)
+                {
+                    comm_init_flag = prot_rdata.data.s.raw[0];
+                }
                 break;
             case MODE_CACHE_NUM:
-                set_cache_num_flag = prot_rdata.data.s.raw[0];
+                if (data_len >= 1)
+                {
+                    set_cache_num_flag = prot_rdata.data.s.raw[0];
+                }
                 break;
             case MODE_MOTOR_STATE:
-                switch (prot_rdata.data.s.motor_state.query)
+                if (data_len >= 1)
                 {
-                case QUERY_MODE_FAULT_POS_VEL_TQE:
-                    // 扣除查询类型和通道状态字段，按条目长度计算本帧电机数。
-                    for (int i = 0; i < (prot_rdata.head.s.len - 1 - 3) / sizeof(query_mode_fault_pos_vel_tqe_t); i++)
+                    switch (prot_rdata.data.s.motor_state.query)
                     {
-                        auto it = map_motors_state.find(prot_rdata.data.s.motor_state.mfpvt[i].id);
-                        if (it != map_motors_state.end())
+                    case QUERY_MODE_FAULT_POS_VEL_TQE:
+                    {
+                        // 扣除查询类型和通道状态字段，按条目长度计算本帧电机数，并限制在数组容量内。
+                        constexpr size_t kMaxMfpvt =
+                            sizeof(prot_rdata.data.s.motor_state.mfpvt) / sizeof(prot_rdata.data.s.motor_state.mfpvt[0]);
+                        const size_t count = std::min(
+                            (data_len - 1) / sizeof(query_mode_fault_pos_vel_tqe_t), kMaxMfpvt);
+                        for (size_t i = 0; i < count; i++)
                         {
-                            it->second.mode = prot_rdata.data.s.motor_state.mfpvt[i].mode;
-                            it->second.fault = prot_rdata.data.s.motor_state.mfpvt[i].fault;
+                            auto it = map_motors_state.find(prot_rdata.data.s.motor_state.mfpvt[i].id);
+                            if (it != map_motors_state.end())
+                            {
+                                it->second.mode = prot_rdata.data.s.motor_state.mfpvt[i].mode;
+                                it->second.fault = prot_rdata.data.s.motor_state.mfpvt[i].fault;
 
-                            it->second.position = pos_int2float(prot_rdata.data.s.motor_state.mfpvt[i].pos);
-                            it->second.velocity = vel_int2float(prot_rdata.data.s.motor_state.mfpvt[i].vel);
-                            it->second.torque = tqe_int2float(prot_rdata.data.s.motor_state.mfpvt[i].tqe);
-                            it->second.num++;
-                            it->second.time = std::chrono::steady_clock::now();
+                                it->second.position = pos_int2float(prot_rdata.data.s.motor_state.mfpvt[i].pos);
+                                it->second.velocity = vel_int2float(prot_rdata.data.s.motor_state.mfpvt[i].vel);
+                                it->second.torque = tqe_int2float(prot_rdata.data.s.motor_state.mfpvt[i].tqe);
+                                it->second.num++;
+                                it->second.time = std::chrono::steady_clock::now();
+                            }
                         }
+                        break;
                     }
-                    break;
+                    }
                 }
                 break;
             case MODE_MOTOR_VERSION:
-                for (int i = 0; i < (prot_rdata.head.s.len - 3) / sizeof(prot_motor_version_t); i++)
+            {
+                constexpr size_t kMaxVersions =
+                    sizeof(prot_rdata.data.s.motor_version) / sizeof(prot_rdata.data.s.motor_version[0]);
+                const size_t count = std::min(data_len / sizeof(prot_motor_version_t), kMaxVersions);
+                for (size_t i = 0; i < count; i++)
                 {
                     auto it = map_motors_state.find(prot_rdata.data.s.motor_version[i].id);
                     if (it != map_motors_state.end())
                     {
-                        it->second.fw_version.major = prot_rdata.data.s.motor_version->major;
-                        it->second.fw_version.minor = prot_rdata.data.s.motor_version->minor;
-                        it->second.fw_version.patch = prot_rdata.data.s.motor_version->patch;
+                        it->second.fw_version.major = prot_rdata.data.s.motor_version[i].major;
+                        it->second.fw_version.minor = prot_rdata.data.s.motor_version[i].minor;
+                        it->second.fw_version.patch = prot_rdata.data.s.motor_version[i].patch;
                     }
                 }
                 break;
+            }
             case MODE_MOTOR_MODEL:
-                for (int i = 0; i < (prot_rdata.head.s.len - 3) / sizeof(prot_motor_model_t); i++)
+            {
+                constexpr size_t kMaxModels =
+                    sizeof(prot_rdata.data.s.motor_model) / sizeof(prot_rdata.data.s.motor_model[0]);
+                const size_t count = std::min(data_len / sizeof(prot_motor_model_t), kMaxModels);
+                for (size_t i = 0; i < count; i++)
                 {
                     auto it = map_motors_state.find(prot_rdata.data.s.motor_model[i].id);
                     if (it != map_motors_state.end())
                     {
-                        it->second.model = std::string(prot_rdata.data.s.motor_model[i].data, prot_rdata.data.s.motor_model[i].len);
+                        const size_t model_len = std::min<size_t>(
+                            prot_rdata.data.s.motor_model[i].len,
+                            sizeof(prot_rdata.data.s.motor_model[i].data));
+                        it->second.model = std::string(prot_rdata.data.s.motor_model[i].data, model_len);
                     }
                 }
                 break;
+            }
             case MODE_MOTOR_POS_RESET:
-                for (int i = 0; i < (prot_rdata.head.s.len - 3) / sizeof(prot_motor_flag_t); i++)
+            {
+                constexpr size_t kMaxFlags =
+                    sizeof(prot_rdata.data.s.motor_flag) / sizeof(prot_rdata.data.s.motor_flag[0]);
+                const size_t count = std::min(data_len / sizeof(prot_motor_flag_t), kMaxFlags);
+                for (size_t i = 0; i < count; i++)
                 {
                     auto it = map_motors_state.find(prot_rdata.data.s.motor_flag[i].id);
                     if (it != map_motors_state.end())
@@ -953,6 +1002,7 @@ void CanPort::recv()
                     }
                 }
                 break;
+            }
             default:
                 break;
             }

@@ -62,6 +62,8 @@ class JointStudioNode(Node):
         self.config_path = config_path.resolve()
         self.meshes_dir = (self.urdf_path.parent.parent / "meshes").resolve()
         self.lock = threading.RLock()
+        self._enable_rpc_lock = threading.Lock()
+        self.restart_required_for_ankle_zero = False
         self.specs = load_joint_specs(urdf_path, config_path)
         self.names = [s.name for s in self.specs]
         self.name_to_idx = {n: i for i, n in enumerate(self.names)}
@@ -319,24 +321,51 @@ class JointStudioNode(Node):
                 return
             if not self.feedback_ready or (now_mono - self.last_feedback_mono) > 0.15:
                 self.enabled = False
+                self.controller.sync_to_actual(self.q_actual)
                 self.status_message = "REAL auto-stopped: joint feedback stale (>150 ms)"
-                self._request_real_effort_enable(False)
-                return
+                need_async_disable = True
+            else:
+                need_async_disable = False
+                tau = self.controller.step(self.q_actual, self.dq_actual, dt)
+                now_ns = self.get_clock().now().nanoseconds
+                if now_ns <= self.last_effort_stamp_ns:
+                    now_ns = self.last_effort_stamp_ns + 1000
+                self.last_effort_stamp_ns = now_ns
 
-            tau = self.controller.step(self.q_actual, self.dq_actual, dt)
-            now_ns = self.get_clock().now().nanoseconds
-            if now_ns <= self.last_effort_stamp_ns:
-                now_ns = self.last_effort_stamp_ns + 1000
-            self.last_effort_stamp_ns = now_ns
+                cmd = JointState()
+                cmd.header.stamp.sec = int(now_ns // 1_000_000_000)
+                cmd.header.stamp.nanosec = int(now_ns % 1_000_000_000)
+                cmd.name = self.names
+                cmd.effort = [float(v) for v in tau]
+                self.effort_pub.publish(cmd)
 
-            cmd = JointState()
-            cmd.header.stamp.sec = int(now_ns // 1_000_000_000)
-            cmd.header.stamp.nanosec = int(now_ns % 1_000_000_000)
-            cmd.name = self.names
-            cmd.effort = [float(v) for v in tau]
-            self.effort_pub.publish(cmd)
+        if need_async_disable:
+            # Never block the single-threaded rclpy executor waiting for a service reply.
+            self._send_real_effort_disable_async("REAL auto-stopped: joint feedback stale (>150 ms)")
+
+    def _send_real_effort_disable_async(self, prefix: str) -> None:
+        if self.enable_client is None:
+            return
+        if not self.enable_client.service_is_ready():
+            with self.lock:
+                self.status_message = f"{prefix} (minione_node service unavailable)"
+            return
+        fut = self.enable_client.call_async(SetBool.Request(data=False))
+
+        def _on_done(done_fut) -> None:
+            try:
+                res = done_fut.result()
+                detail = str(res.message) if res is not None else "no response"
+            except Exception as err:
+                detail = f"disable call failed: {err}"
+            with self.lock:
+                if not self.enabled:
+                    self.status_message = f"{prefix} ({detail})"
+
+        fut.add_done_callback(_on_done)
 
     def _request_real_effort_enable(self, enable: bool) -> tuple[bool, str]:
+        """Must be called from outside the rclpy executor thread and without holding self.lock."""
         if self.enable_client is None:
             return (True, "sim")
         if not self.enable_client.wait_for_service(timeout_sec=1.0):
@@ -359,6 +388,7 @@ class JointStudioNode(Node):
                 "mode": self.mode,
                 "enabled": self.enabled,
                 "feedback_ready": self.feedback_ready,
+                "requires_restart": self.restart_required_for_ankle_zero,
                 "status": self.status_message,
                 "params": {
                     "max_vel": round(self.controller.max_vel, 4),
@@ -417,30 +447,64 @@ class JointStudioNode(Node):
         return {"ok": True}
 
     def api_enable(self, enable: bool) -> dict:
-        with self.lock:
-            if self.mode == "sim":
+        if self.mode == "sim":
+            with self.lock:
                 if enable:
                     self.controller.sync_to_actual(self.q_actual)
                 self.enabled = enable
                 self.status_message = "SIM PD active" if enable else "SIM paused (zero torque)"
                 return {"ok": True, "enabled": self.enabled, "message": self.status_message}
 
+        with self._enable_rpc_lock:
             if not enable:
-                self.enabled = False
-                self.controller.sync_to_actual(self.q_actual)
+                with self.lock:
+                    self.enabled = False
+                    self.controller.sync_to_actual(self.q_actual)
+                    self.status_message = "REAL stopping..."
                 ok, msg = self._request_real_effort_enable(False)
-                self.status_message = f"REAL stopped: {msg}"
-                return {"ok": ok, "enabled": False, "message": self.status_message}
+                with self.lock:
+                    self.enabled = False
+                    self.status_message = f"REAL stopped: {msg}"
+                    return {"ok": ok, "enabled": False, "message": self.status_message}
 
-            if not self.feedback_ready:
-                self.status_message = "REAL cannot enable: waiting for 21/21 joint feedback"
-                return {"ok": False, "enabled": False, "message": self.status_message}
-            # Sync reference & goal to current real angles before enabling to avoid any torque jump.
-            self.controller.sync_to_actual(self.q_actual)
+            with self.lock:
+                if self.restart_required_for_ankle_zero:
+                    self.status_message = (
+                        f"并联脚踝零偏已写入 {self.config_path.name}，请重启 Joint Studio"
+                        "（使 minione_node 重新加载 zero_rad）后再使能 PD 输出"
+                    )
+                    return {"ok": False, "enabled": False, "requires_restart": True, "message": self.status_message}
+                if not self.feedback_ready or (time.monotonic() - self.last_feedback_mono) > 0.15:
+                    self.status_message = "REAL cannot enable: waiting for fresh 21/21 joint feedback"
+                    return {"ok": False, "enabled": False, "message": self.status_message}
+                # Sync reference & goal to current real angles before enabling to avoid any torque jump.
+                self.controller.sync_to_actual(self.q_actual)
+
             ok, msg = self._request_real_effort_enable(True)
-            self.enabled = ok
-            self.status_message = f"REAL PD active: {msg}" if ok else f"REAL enable rejected: {msg}"
-            return {"ok": ok, "enabled": self.enabled, "message": self.status_message}
+
+            abort_disable = False
+            with self.lock:
+                if ok and (
+                    self.restart_required_for_ankle_zero
+                    or not self.feedback_ready
+                    or (time.monotonic() - self.last_feedback_mono) > 0.15
+                ):
+                    self.enabled = False
+                    self.status_message = "REAL enable aborted: state changed or feedback stale during enable"
+                    abort_disable = True
+                    result = {"ok": False, "enabled": False, "message": self.status_message}
+                elif ok:
+                    self.controller.sync_to_actual(self.q_actual)
+                    self.enabled = True
+                    self.status_message = f"REAL PD active: {msg}"
+                    result = {"ok": True, "enabled": True, "message": self.status_message}
+                else:
+                    self.enabled = False
+                    self.status_message = f"REAL enable rejected: {msg}"
+                    result = {"ok": False, "enabled": False, "message": self.status_message}
+            if abort_disable:
+                self._request_real_effort_enable(False)
+            return result
 
     def api_zero(self) -> dict:
         with self.lock:
@@ -482,23 +546,31 @@ class JointStudioNode(Node):
                             "error": f"关节 {self.specs[idx].name} 仍在运动 (|dq|={abs(float(self.dq_actual[idx])):.3f} > 0.05 rad/s)，请静止后再标定",
                         }
 
+            touches_parallel_ankle = (
+                self.mode == "real"
+                and self.parallel_ankle_enabled
+                and any(idx in self.ankle_indices for idx in indices)
+            )
+            new_zero_rad = self.zero_rad.copy()
             for idx in indices:
-                self.zero_rad[idx] = float(self.q_motor_raw[idx])
-                self.q_actual[idx] = 0.0
-                if self.plant is not None:
-                    self.plant.q[idx] = 0.0
-                    self.plant.dq[idx] = 0.0
-                clamped_zero = float(np.clip(0.0, self.controller.lower[idx], self.controller.upper[idx]))
-                self.controller.q_goal[idx] = clamped_zero
-                self.controller.q_ref[idx] = clamped_zero
-                self.controller.dq_ref[idx] = 0.0
+                new_zero_rad[idx] = float(self.q_motor_raw[idx])
 
             scope = str(target_name) if target_name else "全身 21 轴"
             if self.mode != "real":
+                for idx in indices:
+                    self.zero_rad[idx] = new_zero_rad[idx]
+                    self.q_actual[idx] = 0.0
+                    if self.plant is not None:
+                        self.plant.q[idx] = 0.0
+                        self.plant.dq[idx] = 0.0
+                    clamped_zero = float(np.clip(0.0, self.controller.lower[idx], self.controller.upper[idx]))
+                    self.controller.q_goal[idx] = clamped_zero
+                    self.controller.q_ref[idx] = clamped_zero
+                    self.controller.dq_ref[idx] = 0.0
                 self.status_message = f"SIM 模式：已在内存中将 {scope} 标定为机器人 0 位（不修改磁盘 YAML）"
                 return {"ok": True, "message": self.status_message}
 
-            offsets = {s.name: float(self.zero_rad[i]) for i, s in enumerate(self.specs)}
+            offsets = {s.name: float(new_zero_rad[i]) for i, s in enumerate(self.specs)}
             try:
                 save_zero_offsets_to_yaml(self.config_path, offsets)
                 # Also write a standalone readable offset record in joint_studio/
@@ -513,8 +585,30 @@ class JointStudioNode(Node):
             except Exception as err:
                 return {"ok": False, "error": f"保存零偏到 YAML 失败: {err}"}
 
+            for idx in indices:
+                self.zero_rad[idx] = new_zero_rad[idx]
+                if not (self.parallel_ankle_enabled and idx in self.ankle_indices):
+                    self.q_actual[idx] = 0.0
+                    clamped_zero = float(np.clip(0.0, self.controller.lower[idx], self.controller.upper[idx]))
+                    self.controller.q_goal[idx] = clamped_zero
+                    self.controller.q_ref[idx] = clamped_zero
+                    self.controller.dq_ref[idx] = 0.0
+
+            if touches_parallel_ankle:
+                self.restart_required_for_ankle_zero = True
+                self.status_message = (
+                    f"已保存 {scope} 零偏到 {self.config_path.name}；"
+                    "因启用了并联脚踝，请重启 Joint Studio 使 minione_node 重新加载 zero_rad 后再使能 PD"
+                )
+                return {
+                    "ok": True,
+                    "requires_restart": True,
+                    "message": self.status_message,
+                    "saved_to": str(self.config_path),
+                }
+
             self.status_message = f"已标定 {scope} 为机器人 0 位并写入 {self.config_path.name}（掉电不丢零）"
-            return {"ok": True, "message": self.status_message, "saved_to": str(self.config_path)}
+            return {"ok": True, "requires_restart": False, "message": self.status_message, "saved_to": str(self.config_path)}
 
     def _start_http_server(self, host: str, port: int) -> ThreadingHTTPServer:
         node = self
@@ -605,8 +699,17 @@ class JointStudioNode(Node):
         return server
 
     def shutdown_clean(self) -> None:
-        if self.mode == "real" and self.enabled:
-            self.api_enable(False)
+        if self.mode == "real":
+            with self.lock:
+                was_enabled = self.enabled
+                self.enabled = False
+            if was_enabled and self.enable_client is not None and self.enable_client.service_is_ready():
+                try:
+                    fut = self.enable_client.call_async(SetBool.Request(data=False))
+                    if rclpy.ok():
+                        rclpy.spin_until_future_complete(self, fut, timeout_sec=0.5)
+                except Exception:
+                    pass
         self.http_server.shutdown()
         self.http_server.server_close()
 

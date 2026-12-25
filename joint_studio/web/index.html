@@ -730,7 +730,8 @@ function renderState(state) {
   document.getElementById('statusText').textContent = state.status;
 
   const enBtn = document.getElementById('enableBtn');
-  enBtn.textContent = state.enabled ? '禁用 PD 输出' : '使能 PD 输出';
+  enBtn.disabled = !!state.requires_restart;
+  enBtn.textContent = state.requires_restart ? '请重启后再使能' : (state.enabled ? '禁用 PD 输出' : '使能 PD 输出');
   enBtn.classList.toggle('active', state.enabled);
 
   let anyDiff = false;
